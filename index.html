@@ -3,1571 +3,1549 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>補漏水工人 (Wall Patcher)</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- 引入 MQTT.js 透過 WebSockets 實現 100% 穿透防火牆的跨網連線 -->
+    <title>補漏水工人 Wall Patcher Online v4.0</title>
     <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
     <style>
-        html, body { 
-            margin: 0; 
-            padding: 0; 
-            width: 100%; 
-            height: 100%; 
-            height: 100dvh; /* 動態偵測手機真實可視高度，扣除網址列不超界 */
-            overflow: hidden; 
-            background-color: #111; 
-            user-select: none; 
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #111827;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            user-select: none;
             -webkit-user-select: none;
             touch-action: none;
-            font-family: system-ui, -apple-system, sans-serif; 
-            position: fixed; /* 徹底鎖死畫面邊界，防止任何滑動與超出 */
-            inset: 0;
+            color: #ffffff;
         }
-        canvas { display: block; touch-action: none; width: 100%; height: 100%; }
-        /* 強制定義 hidden，確保在任何環境下都能正常切換畫面 */
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            touch-action: none;
+        }
         .hidden { display: none !important; }
+
+        /* HUD 抬頭顯示器 */
+        #hud {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 12px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            pointer-events: none;
+            z-index: 10;
+        }
+        .hud-score {
+            font-size: clamp(20px, 4vw, 30px);
+            font-weight: 900;
+            color: #facc15;
+            text-shadow: 0 2px 6px rgba(0,0,0,0.8);
+        }
+        .hud-rank {
+            font-size: clamp(14px, 3vw, 19px);
+            font-weight: 700;
+            color: #4ade80;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+            margin-top: 2px;
+        }
+        .hud-room-badge {
+            display: inline-block;
+            margin-top: 4px;
+            padding: 2px 8px;
+            background: rgba(37, 99, 235, 0.85);
+            border: 1px solid #93c5fd;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 700;
+            color: #fff;
+        }
+        .hud-right {
+            width: 44%;
+            max-width: 260px;
+            text-align: right;
+        }
+        .flood-label {
+            font-size: clamp(12px, 2.5vw, 15px);
+            font-weight: 700;
+            margin-bottom: 4px;
+            text-shadow: 0 1px 4px rgba(0,0,0,0.9);
+        }
+        .flood-box {
+            width: 100%;
+            height: 18px;
+            background: #111827;
+            border: 2px solid #4b5563;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+        #floodBar {
+            height: 100%;
+            width: 0%;
+            background: #3b82f6;
+            transition: width 0.15s linear, background-color 0.2s;
+        }
+        #floodBar.danger { background: #ef4444; }
+        #dangerWarning {
+            color: #f87171;
+            font-weight: 900;
+            font-size: clamp(13px, 2.8vw, 16px);
+            margin-top: 4px;
+            text-shadow: 0 1px 4px rgba(0,0,0,0.9);
+        }
+
+        /* 遮罩與卡片畫面 */
+        .overlay {
+            position: absolute;
+            inset: 0;
+            z-index: 20;
+            background: rgba(17, 24, 39, 0.92);
+            backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            overflow-y: auto;
+        }
+        .card {
+            background: #1f2937;
+            border: 2px solid #eab308;
+            border-radius: 16px;
+            padding: 20px;
+            width: 100%;
+            max-width: 500px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.7);
+            text-align: center;
+        }
+        .title {
+            font-size: clamp(28px, 6vw, 42px);
+            font-weight: 900;
+            color: #eab308;
+            letter-spacing: 2px;
+        }
+        .subtitle {
+            font-size: 13px;
+            font-weight: 700;
+            color: #34d399;
+            margin-bottom: 12px;
+        }
+        .rules-box {
+            background: #111827;
+            border-radius: 10px;
+            padding: 12px 14px;
+            text-align: left;
+            font-size: clamp(12px, 2.6vw, 14px);
+            line-height: 1.55;
+            color: #d1d5db;
+            margin-bottom: 14px;
+        }
+        .rules-box p { margin-bottom: 6px; }
+        .rules-box hr { border: none; border-top: 1px solid #374151; margin: 8px 0; }
+        .rules-box ul { padding-left: 18px; }
+        .rules-box li { margin-bottom: 3px; }
+
+        .btn-primary {
+            width: 100%;
+            padding: 14px;
+            background: #eab308;
+            color: #111827;
+            font-size: 18px;
+            font-weight: 900;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(234, 179, 8, 0.4);
+            transition: transform 0.1s, background 0.15s;
+        }
+        .btn-primary:hover { background: #facc15; }
+        .btn-primary:active { transform: scale(0.98); }
+
+        /* 雙人連線區塊 */
+        .online-box {
+            margin-top: 12px;
+            background: #111827;
+            border: 1px solid #3b82f6;
+            border-radius: 10px;
+            padding: 12px;
+        }
+        .online-title {
+            font-size: 13px;
+            font-weight: 800;
+            color: #60a5fa;
+            margin-bottom: 8px;
+        }
+        .online-row {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+        .btn-host {
+            flex: 1 1 140px;
+            padding: 10px 12px;
+            background: #2563eb;
+            color: #fff;
+            font-weight: 800;
+            font-size: 14px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .btn-host:hover { background: #3b82f6; }
+        .room-input {
+            width: 105px;
+            padding: 10px 8px;
+            background: #1f2937;
+            border: 1px solid #4b5563;
+            border-radius: 8px;
+            color: #facc15;
+            font-size: 16px;
+            font-weight: 900;
+            text-align: center;
+            letter-spacing: 2px;
+        }
+        .btn-join {
+            padding: 10px 14px;
+            background: #10b981;
+            color: #111827;
+            font-weight: 900;
+            font-size: 14px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+        .btn-join:hover { background: #34d399; }
+        #onlineStatus {
+            margin-top: 8px;
+            font-size: 13px;
+            color: #93c5fd;
+            font-weight: 700;
+            line-height: 1.4;
+        }
+        .room-code-highlight {
+            display: inline-block;
+            background: #000;
+            color: #facc15;
+            padding: 2px 10px;
+            border-radius: 6px;
+            font-size: 20px;
+            font-weight: 900;
+            letter-spacing: 3px;
+            border: 1px solid #eab308;
+            margin: 0 4px;
+        }
+
+        /* 手機右下角發射按鈕 */
+        #touchControls {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 15;
+        }
+        #touchShootBtn {
+            position: absolute;
+            right: 20px;
+            bottom: 22px;
+            width: 82px;
+            height: 82px;
+            border-radius: 50%;
+            background: rgba(234, 179, 8, 0.72);
+            border: 3px solid rgba(255, 255, 255, 0.75);
+            color: #111827;
+            font-size: 18px;
+            font-weight: 900;
+            pointer-events: auto;
+            touch-action: none;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.6);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #touchShootBtn.active {
+            background: rgba(250, 204, 21, 0.95);
+            transform: scale(0.93);
+        }
+
+        /* 遊戲結束畫面 (無跳動) */
+        #gameOverScreen {
+            background: rgba(127, 29, 29, 0.92);
+            z-index: 30;
+        }
+        .gameover-card {
+            background: rgba(17, 24, 39, 0.95);
+            border: 3px solid #ef4444;
+            border-radius: 18px;
+            padding: 28px 22px;
+            width: 100%;
+            max-width: 440px;
+            text-align: center;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.85);
+        }
+        .gameover-title {
+            font-size: 40px;
+            font-weight: 900;
+            color: #ef4444;
+            margin-bottom: 12px;
+        }
+        .gameover-stat {
+            font-size: 20px;
+            font-weight: 800;
+            margin-bottom: 8px;
+        }
+        .gameover-quote {
+            background: #1f2937;
+            border-left: 4px solid #eab308;
+            padding: 12px;
+            border-radius: 8px;
+            font-size: 16px;
+            color: #f3f4f6;
+            font-style: italic;
+            margin: 16px 0 22px 0;
+            line-height: 1.5;
+        }
     </style>
 </head>
-<body class="text-white">
+<body>
 
-    <!-- 遊戲畫布 (置於底層) -->
-    <canvas id="gameCanvas" class="absolute inset-0 z-0 w-full h-full block"></canvas>
+    <canvas id="gameCanvas"></canvas>
 
-    <!-- 遊戲進行中的 HUD (抬頭顯示器) -->
-    <div id="hud" class="absolute top-0 left-0 w-full p-4 flex justify-between items-start pointer-events-none hidden z-10 box-border">
+    <!-- 抬頭顯示器 HUD -->
+    <div id="hud" class="hidden">
         <div>
-            <div class="text-2xl md:text-3xl text-yellow-400 font-black drop-shadow-lg">
-                SCORE: <span id="scoreDisplay">0</span>
-                <span id="onlineBadge" class="hidden ml-2 text-xs md:text-sm bg-blue-600 text-white px-2 py-1 rounded-full align-middle">🌐 雙人連線中</span>
-            </div>
-            <div class="text-lg md:text-xl text-green-400 font-bold drop-shadow-md mt-1 transition-all duration-300" id="rankContainer">
-                階級: <span id="rankDisplay">一般新手</span>
-            </div>
+            <div class="hud-score">SCORE: <span id="scoreDisplay">0</span></div>
+            <div class="hud-rank">階級: <span id="rankDisplay">一般新手</span></div>
+            <div id="roomHudBadge" class="hud-room-badge hidden">房間: ---- (1P)</div>
         </div>
-        <div class="text-sm md:text-base text-gray-100 text-right drop-shadow-md w-1/2 md:w-1/3">
-            <div class="mb-1 font-bold text-right">淹水警戒 (Flood Level)</div>
-            <div class="w-full bg-gray-900 h-5 rounded overflow-hidden border-2 border-gray-600 shadow-inner relative box-border">
-                <div id="floodBar" class="bg-blue-500 h-full w-0 transition-all duration-200"></div>
+        <div class="hud-right">
+            <div class="flood-label">淹水警戒 (Flood Level)</div>
+            <div class="flood-box">
+                <div id="floodBar"></div>
             </div>
-            <div id="dangerWarning" class="text-red-500 animate-pulse mt-1 hidden font-black text-lg text-right drop-shadow-md">
-                ⚠️ 水位過高！
-            </div>
+            <div id="dangerWarning" class="hidden">⚠️ 水位過高！快補洞！</div>
         </div>
     </div>
 
-    <!-- 開始畫面 (支援單人與跨裝置網路雙人連線) -->
-    <div id="startScreen" class="absolute inset-0 flex items-center justify-center z-20 bg-gray-900/95 backdrop-blur-sm p-4 box-border">
-        <div class="bg-gray-800 border-2 border-yellow-500 p-5 md:p-7 rounded-xl shadow-2xl text-center max-w-lg w-full max-h-full overflow-y-auto box-border">
-            <h1 class="text-3xl md:text-5xl font-black text-yellow-500 mb-1 tracking-wider">補漏水工人</h1>
-            <p class="text-emerald-400 mb-3 font-black text-xs md:text-sm">⚡ Wall Patcher Online (三路雲端極速版 v3.5)</p>
-            
-            <div class="text-xs md:text-sm text-gray-300 mb-4 space-y-1.5 text-left w-full leading-relaxed bg-gray-900 p-3.5 rounded-lg box-border">
+    <!-- 開始畫面 -->
+    <div id="startScreen" class="overlay">
+        <div class="card">
+            <div class="title">補漏水工人</div>
+            <div class="subtitle">⚡ Wall Patcher Online (5補給站・雙人順暢版 v4.0)</div>
+
+            <div class="rules-box">
                 <p>🛠️ 牆壁正在漏水！裂縫會隨時間越來越大！</p>
-                <p>🎯 跑到破洞旁並<b>長按發射</b>黏膠補洞，洞縮小至消失即修復。</p>
-                <p class="text-emerald-400">🪣 <b>補給：</b>靠近【3處材料桶】補膠，或拾取<b class="text-cyan-300">【能量水瓶 🍼】</b>瞬間補滿！</p>
-                <p class="text-amber-300">🧱 <b>水泥包：</b>隨機出現<b>【強力水泥】</b>，吃到可將全場所有破洞<b>縮小回最小初始狀態</b>！</p>
-                <p>💀 漏水會讓右上角的淹水指標上升，超過 <span class="text-red-400 font-bold">100%</span> 則系統短路 Game Over。</p>
-                <hr class="border-gray-700 my-1.5">
-                <p class="text-yellow-300 font-bold">🎮 控制方式：</p>
-                <ul class="list-disc pl-5 text-gray-300 space-y-0.5">
-                    <li><b>鍵盤/搖桿</b>：[方向鍵/WASD/香菇頭] 移動，[空白鍵/A鍵] 發射，[Shift/R1] 衝刺</li>
-                    <li><b>手機/平板</b>：<b>觸碰/滑動螢幕任意處</b>導引移動，<b>連點兩下螢幕</b>衝刺，右下角按鈕發射</li>
+                <p>🎯 靠近破洞並<b>長按發射</b>發泡膠補洞，縮至消失即修復。</p>
+                <p>🛢️ <b>5處補料筒</b>：材料有限，用完請跑去畫面中 <b>5 個綠色補料筒</b>自動補充！</p>
+                <p>💧 <b>能量水瓶</b>：隨機出現，吃到立刻補滿材料！</p>
+                <p>🧱 <b>強力水泥包</b>：隨機出現，吃到將<b>全場破洞縮回最小初始狀態</b>！</p>
+                <hr>
+                <p style="color:#fde047; font-weight:800;">🎮 控制方式：</p>
+                <ul>
+                    <li><b>電腦鍵盤/搖桿</b>：[方向鍵/WASD] 移動，[空白鍵] 發射，[Shift] 衝刺</li>
+                    <li><b>手機/平板</b>：<b>觸碰/滑動螢幕</b>導引移動，<b>連點兩下螢幕</b>衝刺，右下角按鈕發射</li>
                 </ul>
             </div>
 
-            <!-- 單人開始按鈕 -->
-            <div class="flex justify-center mb-3">
-                <button id="startBtn" onclick="window.startSinglePlayer()" class="w-full bg-yellow-500 hover:bg-yellow-400 text-black font-black py-3.5 px-8 rounded-lg cursor-pointer text-xl transition-transform transform hover:scale-105 shadow-[0_0_20px_rgba(234,179,8,0.5)]">
-                    單人立即上工 🛠️
-                </button>
-            </div>
+            <button id="startSingleBtn" class="btn-primary">單人立即上工 🛠️</button>
 
-            <!-- 網路雙人連線大廳區塊 -->
-            <div class="bg-gray-900/90 border border-blue-500/60 rounded-lg p-3 text-left">
-                <div class="text-blue-400 font-black text-sm mb-2 text-center">🌐 雙人網路連線合作 (跨手機/平板/電腦)</div>
-                <div id="mpControls" class="flex flex-col sm:flex-row gap-2 justify-between items-center">
-                    <button onclick="window.createOnlineRoom()" class="w-full sm:w-auto bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-lg cursor-pointer text-sm whitespace-nowrap shadow">
-                        ➕ 建立房間 (當1P主機)
-                    </button>
-                    <div class="flex gap-1.5 w-full sm:w-auto">
-                        <input id="roomCodeInput" type="number" placeholder="輸入4位房號" class="w-full sm:w-28 bg-gray-800 border border-gray-600 rounded-lg px-2.5 py-2 text-white text-center font-bold text-sm focus:outline-none focus:border-blue-400" />
-                        <button onclick="window.joinOnlineRoom()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 px-4 rounded-lg cursor-pointer text-sm whitespace-nowrap shadow">
-                            加入 (2P)
-                        </button>
-                    </div>
+            <div class="online-box">
+                <div class="online-title">🌐 雙人網路連線合作 (跨手機 / 平板 / 電腦)</div>
+                <div class="online-row">
+                    <button id="createRoomBtn" class="btn-host">➕ 建立房間 (1P主機)</button>
+                    <input id="roomCodeInput" class="room-input" type="tel" maxlength="4" placeholder="4位房號">
+                    <button id="joinRoomBtn" class="btn-join">加入 (2P)</button>
                 </div>
-                <div id="mpStatusText" class="text-amber-300 font-bold text-xs md:text-sm mt-2 text-center hidden"></div>
+                <div id="onlineStatus">可建立房間產生4位數密碼，或輸入房號加入好友戰局</div>
             </div>
         </div>
     </div>
 
-    <!-- 遊戲結束畫面 (已完整修復評語顯示與重新開始按鈕，無彈跳動畫) -->
-    <div id="gameOverScreen" class="absolute inset-0 flex items-center justify-center z-30 bg-red-900/90 backdrop-blur-md hidden p-4 box-border">
-        <div class="bg-black/85 border-4 border-red-500 p-8 rounded-2xl shadow-2xl text-center max-w-md w-full box-border">
-            <h1 class="text-4xl md:text-5xl font-black text-red-500 mb-4 drop-shadow-[0_0_10px_rgba(239,68,68,0.8)]">淹水啦！</h1>
-            <p class="text-xl md:text-2xl text-yellow-400 mb-2 font-bold">最終分數: <span id="finalScoreDisplay" class="text-3xl md:text-4xl ml-2">0</span></p>
-            <p class="text-lg md:text-xl text-green-400 mb-4 font-bold">最終職稱: <span id="finalRankDisplay" class="text-xl md:text-2xl ml-2">一般新手</span></p>
-            <p id="gameOverMessage" class="text-base md:text-lg text-gray-200 mb-8 italic bg-gray-900/80 p-3 rounded-lg border border-gray-700">地下室全毀，老闆很生氣。</p>
-            <div class="flex justify-center">
-                <button id="restartBtn" onclick="window.initWallGame()" class="bg-yellow-500 hover:bg-yellow-400 text-black font-black py-4 px-10 rounded-lg cursor-pointer text-xl transition-transform transform hover:scale-105 shadow-[0_0_15px_rgba(234,179,8,0.5)]">
-                    再次挑戰 🔄
-                </button>
-            </div>
+    <!-- 手機/平板發射按鈕 -->
+    <div id="touchControls" class="hidden">
+        <button id="touchShootBtn">發射</button>
+    </div>
+
+    <!-- 遊戲結束畫面 -->
+    <div id="gameOverScreen" class="overlay hidden">
+        <div class="gameover-card">
+            <div class="gameover-title">淹水啦！</div>
+            <div class="gameover-stat" style="color:#facc15;">最終分數: <span id="finalScoreDisplay" style="font-size:32px;">0</span></div>
+            <div class="gameover-stat" style="color:#4ade80;">最終職稱: <span id="finalRankDisplay">一般新手</span></div>
+            <div id="gameOverMessage" class="gameover-quote">地下室全毀，老闆臉都綠了。</div>
+            <button id="restartBtn" class="btn-primary">再來一局 / 返回大廳</button>
         </div>
     </div>
 
-    <!-- 虛擬按鍵 (僅在觸控螢幕顯示：右下角發射鍵) -->
-    <div id="touchControls" class="absolute inset-0 pointer-events-none hidden z-10">
-        <div class="absolute bottom-6 right-6 flex gap-3 md:gap-4 pointer-events-auto items-end">
-            <button id="touchShootBtn" class="w-24 h-24 md:w-28 md:h-28 bg-yellow-500/75 rounded-full text-black font-black border-4 border-white/60 backdrop-blur-sm active:bg-yellow-400 active:scale-95 transition-transform select-none text-lg md:text-xl shadow-[0_0_20px_rgba(234,179,8,0.6)]">長按<br>發射</button>
-        </div>
-    </div>
+<script>
+(function() {
+    // --- DOM 元素 ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const hud = document.getElementById('hud');
+    const scoreDisplay = document.getElementById('scoreDisplay');
+    const rankDisplay = document.getElementById('rankDisplay');
+    const roomHudBadge = document.getElementById('roomHudBadge');
+    const floodBar = document.getElementById('floodBar');
+    const dangerWarning = document.getElementById('dangerWarning');
+    const startScreen = document.getElementById('startScreen');
+    const gameOverScreen = document.getElementById('gameOverScreen');
+    const finalScoreDisplay = document.getElementById('finalScoreDisplay');
+    const finalRankDisplay = document.getElementById('finalRankDisplay');
+    const gameOverMessage = document.getElementById('gameOverMessage');
+    const startSingleBtn = document.getElementById('startSingleBtn');
+    const createRoomBtn = document.getElementById('createRoomBtn');
+    const joinRoomBtn = document.getElementById('joinRoomBtn');
+    const roomCodeInput = document.getElementById('roomCodeInput');
+    const onlineStatus = document.getElementById('onlineStatus');
+    const restartBtn = document.getElementById('restartBtn');
+    const touchControls = document.getElementById('touchControls');
+    const touchShootBtn = document.getElementById('touchShootBtn');
 
-    <script>
-        // --- 遊戲核心變數 ---
-        const canvas = document.getElementById('gameCanvas');
-        const ctx = canvas.getContext('2d');
-        
-        // UI 元素
-        const startScreen = document.getElementById('startScreen');
-        const gameOverScreen = document.getElementById('gameOverScreen');
-        const hud = document.getElementById('hud');
-        const scoreDisplay = document.getElementById('scoreDisplay');
-        const rankDisplay = document.getElementById('rankDisplay');
-        const finalScoreDisplay = document.getElementById('finalScoreDisplay');
-        const finalRankDisplay = document.getElementById('finalRankDisplay');
-        const gameOverMessage = document.getElementById('gameOverMessage');
-        const dangerWarning = document.getElementById('dangerWarning');
-        const floodBar = document.getElementById('floodBar');
-        const touchControls = document.getElementById('touchControls');
-        const touchShootBtn = document.getElementById('touchShootBtn');
-        const onlineBadge = document.getElementById('onlineBadge');
-        const mpStatusText = document.getElementById('mpStatusText');
-        const roomCodeInput = document.getElementById('roomCodeInput');
+    // --- 標準化世界座標 (1000 x 1000，確保手機直屏與電腦橫屏完全對齊) ---
+    const WORLD_W = 1000;
+    const WORLD_H = 1000;
 
-        // 遊戲狀態與連線變數
-        let gameState = 'START'; 
-        let mpRole = 'NONE'; // 'NONE', 'HOST', 'CLIENT'
-        let mqttClient = null;
-        let roomTopic = '';
-        let roomCode = '';
-        let clientInputData = { x: 0, y: 0, shoot: false, dash: false, touchActive: false, tx: 0, ty: 0 };
-        let netSyncTimer = 0;
+    function toScreenX(wx) { return (wx / WORLD_W) * canvas.width; }
+    function toScreenY(wy) { return (wy / WORLD_H) * canvas.height; }
+    function toWorldX(sx) { return (sx / canvas.width) * WORLD_W; }
+    function toWorldY(sy) { return (sy / canvas.height) * WORLD_H; }
+    function getAvgScale() { return ((canvas.width / WORLD_W) + (canvas.height / WORLD_H)) * 0.5; }
 
-        let score = 0;
-        let currentLevel = 0;
-        let currentRank = 0;
-        const ranks = ["一般新手", "初級工人", "中級技工", "高級師傅", "工地主任", "傳奇工頭", "補漏之神"];
-        let levelUpTextTimer = 0;
-        let cementEffectTimer = 0; // 水泥包發動提示計時器
-        let screenFlashTimer = 0; 
-        let animationFrameId;
-        let lastTime = 0;
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
 
-        // 難度與生成控制
-        let holeSpawnTimer = 0;
-        let currentSpawnInterval = 2500; 
-        let minSpawnInterval = 600;
-        let baseGrowthRate = 4.0; 
-        let floodLevel = 0; 
-        let shakeTime = 0;
-        let waterBottleSpawnTimer = 0;
-        let cementBagSpawnTimer = 0;
+    // --- 5 個補料筒位置 (梅花五點布局，避開頂部HUD與右下角發射鈕) ---
+    const REFILL_STATIONS = [
+        { x: 150, y: 210, label: '1號補料' },
+        { x: 850, y: 210, label: '2號補料' },
+        { x: 500, y: 500, label: '中央補料' },
+        { x: 150, y: 810, label: '4號補料' },
+        { x: 740, y: 810, label: '5號補料' }
+    ];
+    const REFILL_RADIUS = 85; // 感應半徑
 
-        // 實體陣列
-        let holes = [];
-        let particles = []; 
-        let foamParticles = [];
-        let supplyStations = [];
-        let waterBottles = [];
-        let cementBags = [];
+    // --- 階級與 21 句趣味結算評語 ---
+    const RANKS = ["一般新手", "初級工人", "中級技工", "高級師傅", "工地主任", "傳奇工頭", "補漏之神"];
+    const RANK_QUOTES = [
+        [
+            "老闆：「你拿膠槍是在畫畫嗎？明天不用來了！」",
+            "水電工看了直搖頭：「這洞補得比沒補還漏！」",
+            "地下室變成游泳池了，老闆正在提刀趕來的路上。"
+        ],
+        [
+            "工頭：「手腳太慢啦！多去補料筒練習跑位！」",
+            "勉強摸到門檻，但業主已經在寫存證信函了。",
+            "發泡膠噴得滿臉都是，洞卻還在噴水，加油好嗎？"
+        ],
+        [
+            "表現中規中矩，但這棟大樓的豆腐渣程度超乎想像。",
+            "工頭點點頭：「有抓到訣竅了，下次記得早點去補料！」",
+            "雖然還是淹水了，但至少保住了老闆的賓士車。"
+        ],
+        [
+            "老師傅出手果然不一樣！可惜水壓實在太猛了！",
+            "業主：「師傅你盡力了，這牆壁根本是紙糊的吧？」",
+            "差一點就守住了！你的補漏技術已經超越全台80%工人。"
+        ],
+        [
+            "主任辛苦了！指揮若定，雖然淹水但人員全數平安！",
+            "這手速跟走位簡直教科書等級，建商搶著要挖角你！",
+            "「這場水災雖敗猶榮，下個月幫你加薪三千！」"
+        ],
+        [
+            "傳奇工頭！連颱風天海水倒灌都差點被你一個人擋下來！",
+            "江湖人稱『高壓灌注之鬼』，裂縫看到你都會怕！",
+            "老闆感動到跪下：「公司以後交給你接班了！」"
+        ],
+        [
+            "補漏之神降臨！你已經超越人類極限，是這棟樓太爛配不上你！",
+            "防水界的傳說！連鐵達尼號有你在都沉不了！",
+            "系統已經無法阻止你了，只能靠加速漏水強制讓你下班！"
+        ]
+    ];
 
-        // --- 強力水泥包類別 (隨機出現，將所有破洞縮回最小初始狀態) ---
-        class CementBag {
-            constructor(x, y, life) {
-                let pad = 85;
-                this.x = x !== undefined ? x : Math.random() * (Math.max(100, canvas.width - pad * 2)) + pad;
-                this.y = y !== undefined ? y : Math.random() * (Math.max(100, canvas.height - pad * 2)) + pad;
-                this.radius = 24;
-                this.life = life !== undefined ? life : 14.0; // 在場上停留 14 秒
-                this.floatTime = Math.random() * Math.PI * 2;
+    // --- 遊戲核心狀態 ---
+    let gameState = 'START'; // START, PLAYING, GAMEOVER
+    let netMode = 'SINGLE';  // SINGLE, HOST (1P), GUEST (2P)
+    let roomCode = '';
+    let mqttClient = null;
+    let peerConnected = false;
+
+    let score = 0;
+    let currentLevel = 0;
+    let currentRank = 0;
+    let floodLevel = 0;
+    let holeSpawnTimer = 0;
+    let currentSpawnInterval = 2400;
+    let powerupSpawnTimer = 0;
+    let shakeTime = 0;
+    let screenFlashTimer = 0;
+    let floatingTexts = [];
+    let holes = [];
+    let powerups = []; // { id, type: 'WATER'|'CEMENT', x, y, life }
+    let particles = [];
+    let foamParticles = [];
+    let lastTime = 0;
+    let animId = null;
+
+    // --- 玩家資料結構 ---
+    function createPlayer(id, x, y, theme) {
+        return {
+            id,
+            x,
+            y,
+            facingRight: true,
+            foam: 100,
+            maxFoam: 100,
+            isShooting: false,
+            isDashing: false,
+            dashTimer: 0,
+            dashCooldown: 0,
+            patchRange: 135,   // 1000-space 基礎範圍
+            patchPower: 48,
+            baseSpeed: 340,
+            refilling: false,
+            emptyWarnTimer: 0,
+            theme
+        };
+    }
+
+    let p1 = createPlayer(1, 430, 620, { body: '#ea580c', stripe: '#facc15', hat: '#eab308', name: '1P' });
+    let p2 = createPlayer(2, 570, 620, { body: '#2563eb', stripe: '#34d399', hat: '#f43f5e', name: '2P' });
+
+    function updatePlayerUpgrades(p, level) {
+        // RWD 合理成長上限：最高不超過 215 (約畫面 21%)，避免手機後期無敵
+        p.patchRange = Math.min(215, 135 + level * 13);
+        p.patchPower = 48 + level * 14;
+        p.baseSpeed = Math.min(520, 340 + level * 22);
+    }
+
+    // --- 輸入控制 (鍵盤 + 搖桿 + 獨立多指觸控) ---
+    const keys = { up: false, down: false, left: false, right: false, shoot: false, dash: false };
+    window.addEventListener('keydown', (e) => {
+        if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = true;
+        if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = true;
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.dash = true;
+        if (e.code === 'Space') { keys.shoot = true; e.preventDefault(); }
+    });
+    window.addEventListener('keyup', (e) => {
+        if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = false;
+        if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = false;
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.dash = false;
+        if (e.code === 'Space') keys.shoot = false;
+    });
+
+    // 手機/平板多指觸控隔離設計
+    let isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+    let moveTouchId = null;
+    let shootTouchId = null;
+    let touchTarget = null; // { x, y } in world coordinates
+    let touchShootActive = false;
+    let touchDashTrigger = false;
+    let lastTapTime = 0;
+    let lastTapPos = { x: 0, y: 0 };
+
+    // 獨立發射鈕 (完全隔離移動觸控)
+    touchShootBtn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (shootTouchId === null && e.changedTouches.length > 0) {
+            shootTouchId = e.changedTouches[0].identifier;
+            touchShootActive = true;
+            touchShootBtn.classList.add('active');
+        }
+    }, { passive: false });
+
+    touchShootBtn.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        for (let t of e.changedTouches) {
+            if (t.identifier === shootTouchId) {
+                shootTouchId = null;
+                touchShootActive = false;
+                touchShootBtn.classList.remove('active');
             }
-            update(deltaTime) {
-                this.life -= deltaTime;
-                this.floatTime += deltaTime * 4;
-            }
-            draw() {
-                ctx.save();
-                let offsetY = Math.sin(this.floatTime) * 4;
-                ctx.translate(this.x, this.y + offsetY);
+        }
+    }, { passive: false });
 
-                if (this.life < 3.0 && Math.floor(this.life * 10) % 2 === 0) {
-                    ctx.globalAlpha = 0.35;
+    touchShootBtn.addEventListener('touchcancel', (e) => {
+        shootTouchId = null;
+        touchShootActive = false;
+        touchShootBtn.classList.remove('active');
+    });
+
+    // 畫布觸控導引移動 + 連點兩下衝刺
+    canvas.addEventListener('touchstart', (e) => {
+        if (gameState !== 'PLAYING') return;
+        e.preventDefault();
+        for (let t of e.changedTouches) {
+            if (t.identifier === shootTouchId) continue;
+            if (moveTouchId === null) {
+                moveTouchId = t.identifier;
+                const wx = Math.max(30, Math.min(WORLD_W - 30, toWorldX(t.clientX)));
+                const wy = Math.max(60, Math.min(WORLD_H - 40, toWorldY(t.clientY)));
+                touchTarget = { x: wx, y: wy };
+
+                // 偵測連點兩下衝刺
+                const now = performance.now();
+                const dist = Math.hypot(t.clientX - lastTapPos.x, t.clientY - lastTapPos.y);
+                if (now - lastTapTime < 320 && dist < 90) {
+                    touchDashTrigger = true;
                 }
-
-                // 琥珀色發光外圈
-                ctx.strokeStyle = 'rgba(245, 158, 11, 0.9)';
-                ctx.lineWidth = 3;
-                ctx.beginPath();
-                ctx.arc(0, 0, this.radius + 5, 0, Math.PI * 2);
-                ctx.stroke();
-
-                // 牛皮紙水泥袋身
-                ctx.fillStyle = '#B45309';
-                ctx.fillRect(-16, -18, 32, 36);
-                ctx.fillStyle = '#D97706';
-                ctx.fillRect(-14, -14, 28, 28);
-
-                // 上下封口鋸齒壓線
-                ctx.fillStyle = '#92400E';
-                ctx.fillRect(-16, -18, 32, 4);
-                ctx.fillRect(-16, 14, 32, 4);
-
-                // 中央水泥標籤
-                ctx.fillStyle = '#FEF3C7';
-                ctx.fillRect(-12, -8, 24, 16);
-                ctx.fillStyle = '#B45309';
-                ctx.font = '900 11px sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText('水泥', 0, 4);
-
-                ctx.restore();
+                lastTapTime = now;
+                lastTapPos = { x: t.clientX, y: t.clientY };
             }
         }
+    }, { passive: false });
 
-        // --- 能量水瓶類別 (隨機掉落，喝了瞬間補滿材料) ---
-        class WaterBottle {
-            constructor(x, y, life) {
-                let pad = 80;
-                this.x = x !== undefined ? x : Math.random() * (Math.max(100, canvas.width - pad * 2)) + pad;
-                this.y = y !== undefined ? y : Math.random() * (Math.max(100, canvas.height - pad * 2)) + pad;
-                this.radius = 22;
-                this.life = life !== undefined ? life : 12.0; // 在場上停留 12 秒
-                this.floatTime = Math.random() * Math.PI * 2;
+    canvas.addEventListener('touchmove', (e) => {
+        if (gameState !== 'PLAYING') return;
+        e.preventDefault();
+        for (let t of e.changedTouches) {
+            if (t.identifier === moveTouchId) {
+                const wx = Math.max(30, Math.min(WORLD_W - 30, toWorldX(t.clientX)));
+                const wy = Math.max(60, Math.min(WORLD_H - 40, toWorldY(t.clientY)));
+                touchTarget = { x: wx, y: wy };
             }
-            update(deltaTime) {
-                this.life -= deltaTime;
-                this.floatTime += deltaTime * 5;
-            }
-            draw() {
-                ctx.save();
-                let offsetY = Math.sin(this.floatTime) * 5;
-                ctx.translate(this.x, this.y + offsetY);
+        }
+    }, { passive: false });
 
-                if (this.life < 3.0 && Math.floor(this.life * 10) % 2 === 0) {
-                    ctx.globalAlpha = 0.35;
+    canvas.addEventListener('touchend', (e) => {
+        for (let t of e.changedTouches) {
+            if (t.identifier === moveTouchId) {
+                moveTouchId = null;
+                // 手指放開後保留最後點擊目標，工人會自動走到該定點後停下
+            }
+        }
+    });
+
+    function readGamepadInput() {
+        const res = { x: 0, y: 0, shoot: false, dash: false };
+        if (!navigator.getGamepads) return res;
+        const gps = navigator.getGamepads();
+        for (let gp of gps) {
+            if (!gp) continue;
+            if (gp.axes && gp.axes.length >= 2) {
+                if (Math.abs(gp.axes[0]) > 0.25) res.x += gp.axes[0];
+                if (Math.abs(gp.axes[1]) > 0.25) res.y += gp.axes[1];
+            }
+            if (gp.buttons) {
+                if (gp.buttons[12]?.pressed) res.y -= 1;
+                if (gp.buttons[13]?.pressed) res.y += 1;
+                if (gp.buttons[14]?.pressed) res.x -= 1;
+                if (gp.buttons[15]?.pressed) res.x += 1;
+                if ([0, 2, 6, 7].some(i => gp.buttons[i]?.pressed)) res.shoot = true;
+                if ([1, 4, 5].some(i => gp.buttons[i]?.pressed)) res.dash = true;
+            }
+            break;
+        }
+        return res;
+    }
+
+    // --- 網路連線系統 (MQTT over WebSockets) ---
+    const MQTT_BROKERS = [
+        'wss://broker.emqx.io:8084/mqtt',
+        'wss://broker.hivemq.com:8884/mqtt'
+    ];
+    let brokerIdx = 0;
+
+    function connectMQTT(onConnected) {
+        if (mqttClient) {
+            try { mqttClient.end(true); } catch (e) {}
+            mqttClient = null;
+        }
+        const url = MQTT_BROKERS[brokerIdx % MQTT_BROKERS.length];
+        brokerIdx++;
+        const clientId = 'wp_' + Math.random().toString(16).slice(2, 10);
+
+        mqttClient = mqtt.connect(url, {
+            clientId,
+            clean: true,
+            connectTimeout: 5000,
+            reconnectPeriod: 2000
+        });
+
+        mqttClient.on('connect', () => {
+            if (onConnected) onConnected();
+        });
+
+        mqttClient.on('message', (topic, payload) => {
+            try {
+                const msg = JSON.parse(payload.toString());
+                handleNetworkMessage(msg);
+            } catch (e) {}
+        });
+    }
+
+    function publishNet(msg) {
+        if (mqttClient && mqttClient.connected && roomCode) {
+            mqttClient.publish(`yuyang/wallpatcher/v4/${roomCode}`, JSON.stringify(msg), { qos: 0 });
+        }
+    }
+
+    createRoomBtn.addEventListener('click', () => {
+        roomCode = String(Math.floor(1000 + Math.random() * 9000));
+        netMode = 'HOST';
+        peerConnected = false;
+        onlineStatus.innerHTML = `⏳ 正在連接雲端大廳...`;
+
+        connectMQTT(() => {
+            mqttClient.subscribe(`yuyang/wallpatcher/v4/${roomCode}`);
+            onlineStatus.innerHTML = `✅ 房間已開啟！房號：<span class="room-code-highlight">${roomCode}</span><br>請另一台手機/電腦輸入房號按「加入(2P)」即自動開戰！`;
+            // 定期廣播房間存活訊號
+            const beacon = setInterval(() => {
+                if (gameState !== 'START' || netMode !== 'HOST') { clearInterval(beacon); return; }
+                publishNet({ type: 'HOST_READY', room: roomCode });
+            }, 1000);
+        });
+    });
+
+    joinRoomBtn.addEventListener('click', () => {
+        const code = roomCodeInput.value.trim();
+        if (code.length !== 4) {
+            onlineStatus.innerHTML = `⚠️ 請輸入正確的 4 位數房號！`;
+            return;
+        }
+        roomCode = code;
+        netMode = 'GUEST';
+        peerConnected = false;
+        onlineStatus.innerHTML = `⏳ 正在搜尋並加入房間 <b>${roomCode}</b>...`;
+
+        connectMQTT(() => {
+            mqttClient.subscribe(`yuyang/wallpatcher/v4/${roomCode}`);
+            let tries = 0;
+            const joinTimer = setInterval(() => {
+                if (gameState === 'PLAYING' || netMode !== 'GUEST') {
+                    clearInterval(joinTimer);
+                    return;
                 }
-
-                // 能量光環
-                ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
-                ctx.lineWidth = 3;
-                ctx.beginPath();
-                ctx.arc(0, 0, this.radius + 4, 0, Math.PI * 2);
-                ctx.stroke();
-
-                // 瓶身
-                ctx.fillStyle = '#0284C7';
-                ctx.fillRect(-10, -10, 20, 24);
-                ctx.fillStyle = '#38BDF8';
-                ctx.fillRect(-8, -8, 16, 20);
-
-                // 瓶頸與紅色瓶蓋
-                ctx.fillStyle = '#E0F2FE';
-                ctx.fillRect(-5, -15, 10, 5);
-                ctx.fillStyle = '#EF4444';
-                ctx.fillRect(-6, -19, 12, 4);
-
-                // 白色標籤與文字
-                ctx.fillStyle = '#FFFFFF';
-                ctx.fillRect(-8, -2, 16, 9);
-                ctx.fillStyle = '#0369A1';
-                ctx.font = '900 9px sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText('滿料', 0, 5);
-
-                ctx.restore();
-            }
-        }
-
-        // --- 補給桶類別 (3 處補料) ---
-        class SupplyStation {
-            constructor(label) {
-                this.x = 0;
-                this.y = 0;
-                this.width = 76;
-                this.height = 60;
-                this.isRefilling = false;
-                this.label = label;
-            }
-            draw() {
-                ctx.save();
-                ctx.translate(this.x, this.y);
-
-                ctx.fillStyle = '#059669'; 
-                ctx.fillRect(-this.width/2, -this.height/2, this.width, this.height);
-
-                ctx.fillStyle = '#047857';
-                ctx.fillRect(-this.width/2 - 4, -this.height/2, this.width + 8, 12);
-
-                ctx.fillStyle = this.isRefilling ? '#FFFFFF' : '#E5E7EB';
-                ctx.beginPath();
-                ctx.ellipse(0, -this.height/2, this.width/2 - 4, 6, 0, 0, Math.PI*2);
-                ctx.fill();
-
-                if (this.isRefilling) {
-                    ctx.strokeStyle = '#34D399';
-                    ctx.lineWidth = 3;
-                    ctx.strokeRect(-this.width/2 - 2, -this.height/2 - 2, this.width + 4, this.height + 4);
+                publishNet({ type: 'JOIN_REQ', room: roomCode });
+                tries++;
+                if (tries > 15) {
+                    clearInterval(joinTimer);
+                    onlineStatus.innerHTML = `❌ 連線逾時，請確認房號 <b>${roomCode}</b> 是否已開啟，或再按一次加入！`;
                 }
+            }, 600);
+        });
+    });
 
-                ctx.fillStyle = 'white';
-                ctx.font = 'bold 14px sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText(this.label, 0, 8);
-                
-                ctx.restore();
-                this.isRefilling = false;
+    function handleNetworkMessage(msg) {
+        if (!msg || msg.room !== roomCode) return;
+
+        if (netMode === 'HOST') {
+            if (msg.type === 'JOIN_REQ') {
+                peerConnected = true;
+                publishNet({ type: 'START_GAME', room: roomCode });
+                if (gameState !== 'PLAYING') {
+                    startGame('HOST');
+                }
+            } else if (msg.type === 'P2_STATE' && gameState === 'PLAYING') {
+                p2.x = msg.x;
+                p2.y = msg.y;
+                p2.facingRight = msg.facingRight;
+                p2.isShooting = msg.isShooting;
+                p2.isDashing = msg.isDashing;
+                p2.foam = msg.foam;
+            } else if (msg.type === 'P2_PATCH' && gameState === 'PLAYING') {
+                const h = holes.find(item => item.id === msg.holeId);
+                if (h && h.active) {
+                    applyPatchDamage(h, msg.amount);
+                }
+            } else if (msg.type === 'P2_PICKUP' && gameState === 'PLAYING') {
+                const idx = powerups.findIndex(item => item.id === msg.powerupId);
+                if (idx !== -1) {
+                    triggerPowerupEffect(powerups[idx], p2);
+                    powerups.splice(idx, 1);
+                }
+            }
+        } else if (netMode === 'GUEST') {
+            if (msg.type === 'START_GAME' && gameState !== 'PLAYING') {
+                peerConnected = true;
+                startGame('GUEST');
+            } else if (msg.type === 'WORLD_SYNC' && gameState === 'PLAYING') {
+                // 同步 1P 與全場狀態 (2P 自己的座標由本地主導，確保 0 延遲)
+                p1.x = msg.p1.x;
+                p1.y = msg.p1.y;
+                p1.facingRight = msg.p1.facingRight;
+                p1.isShooting = msg.p1.isShooting;
+                p1.isDashing = msg.p1.isDashing;
+                p1.foam = msg.p1.foam;
+
+                score = msg.score;
+                currentLevel = msg.level;
+                currentRank = msg.rank;
+                floodLevel = msg.flood;
+                holes = msg.holes;
+                powerups = msg.powerups;
+
+                updatePlayerUpgrades(p1, currentLevel);
+                updatePlayerUpgrades(p2, currentLevel);
+                updateHudUI();
+            } else if (msg.type === 'CEMENT_TRIGGERED' && gameState === 'PLAYING') {
+                screenFlashTimer = 0.45;
+                addFloatingText('🧱 強力水泥！全場破洞縮小！', 500, 350, '#fbbf24');
+            } else if (msg.type === 'GAME_OVER' && gameState === 'PLAYING') {
+                score = msg.score;
+                currentRank = msg.rank;
+                triggerGameOver();
             }
         }
+    }
 
-        supplyStations = [
-            new SupplyStation('左補料桶'),
-            new SupplyStation('右補料桶'),
-            new SupplyStation('上補料桶')
-        ];
+    // --- 遊戲流程初始化 ---
+    function startGame(mode) {
+        netMode = mode;
+        resizeCanvas();
 
-        function updateStationPositions() {
-            if (supplyStations.length < 3) return;
-            let w = canvas.width;
-            let h = canvas.height;
-            let offsetX = Math.max(65, w * 0.16);
-            let bottomY = h - Math.max(55, h * 0.1); 
-            
-            supplyStations[0].x = offsetX;
-            supplyStations[0].y = bottomY;
-            
-            supplyStations[1].x = w - offsetX;
-            supplyStations[1].y = bottomY;
-            
-            supplyStations[2].x = w / 2;
-            supplyStations[2].y = Math.max(75, h * 0.12); 
+        p1 = createPlayer(1, mode === 'SINGLE' ? 500 : 420, 620, { body: '#ea580c', stripe: '#facc15', hat: '#eab308', name: '1P' });
+        p2 = createPlayer(2, 580, 620, { body: '#2563eb', stripe: '#34d399', hat: '#f43f5e', name: '2P' });
+
+        score = 0;
+        currentLevel = 0;
+        currentRank = 0;
+        floodLevel = 0;
+        holeSpawnTimer = 0;
+        currentSpawnInterval = 2400;
+        powerupSpawnTimer = 4000;
+        shakeTime = 0;
+        screenFlashTimer = 0;
+        floatingTexts = [];
+        holes = [];
+        powerups = [];
+        particles = [];
+        foamParticles = [];
+        touchTarget = null;
+        touchShootActive = false;
+        touchDashTrigger = false;
+
+        if (netMode !== 'GUEST') {
+            spawnHole();
         }
 
-        // --- 視窗縮放處理 ---
-        function resizeCanvas() {
-            const rect = document.body.getBoundingClientRect();
-            canvas.width = rect.width || window.innerWidth;
-            canvas.height = rect.height || window.innerHeight;
-            updateStationPositions();
-            drawWallBackground();
-        }
-        window.addEventListener('resize', resizeCanvas);
-        window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 150));
+        gameState = 'PLAYING';
+        startScreen.classList.add('hidden');
+        gameOverScreen.classList.add('hidden');
+        hud.classList.remove('hidden');
+        dangerWarning.classList.add('hidden');
 
-        // --- 觸控移動與雙擊衝刺邏輯 ---
-        const touchInput = { shoot: false, dash: false };
-        const touchTarget = { active: false, x: 0, y: 0, touchId: null };
-        let lastCanvasTapTime = 0;
-
-        let isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
         if (isTouchDevice) {
             touchControls.classList.remove('hidden');
+        } else {
+            touchControls.classList.add('hidden');
         }
 
-        canvas.addEventListener('touchstart', (e) => {
-            if (gameState !== 'PLAYING') return;
-            e.preventDefault();
-            const now = performance.now();
-            
-            if (now - lastCanvasTapTime < 300) {
-                touchInput.dash = true;
-            }
-            lastCanvasTapTime = now;
+        if (netMode === 'SINGLE') {
+            roomHudBadge.classList.add('hidden');
+        } else {
+            roomHudBadge.classList.remove('hidden');
+            roomHudBadge.innerText = `房號: ${roomCode} (${netMode === 'HOST' ? '1P主機' : '2P隊友'})`;
+        }
 
-            for (let i = 0; i < e.changedTouches.length; i++) {
-                let t = e.changedTouches[i];
-                const rect = canvas.getBoundingClientRect();
-                touchTarget.active = true;
-                touchTarget.touchId = t.identifier;
-                touchTarget.x = t.clientX - rect.left;
-                touchTarget.y = t.clientY - rect.top;
+        updateHudUI();
+        lastTime = performance.now();
+        if (animId) cancelAnimationFrame(animId);
+        animId = requestAnimationFrame(gameLoop);
+    }
+
+    startSingleBtn.addEventListener('click', () => startGame('SINGLE'));
+    restartBtn.addEventListener('click', () => {
+        if (netMode === 'SINGLE') {
+            startGame('SINGLE');
+        } else {
+            gameOverScreen.classList.add('hidden');
+            startScreen.classList.remove('hidden');
+            gameState = 'START';
+        }
+    });
+
+    function spawnHole() {
+        const marginX = 90;
+        const marginTop = 140;
+        const marginBottom = 110;
+        const x = marginX + Math.random() * (WORLD_W - marginX * 2);
+        const y = marginTop + Math.random() * (WORLD_H - marginTop - marginBottom);
+
+        const vertices = [];
+        const pts = 7 + Math.floor(Math.random() * 4);
+        for (let i = 0; i < pts; i++) {
+            const angle = (i / pts) * Math.PI * 2;
+            const dist = 0.45 + Math.random() * 0.55;
+            vertices.push({ angle, dist });
+        }
+
+        holes.push({
+            id: 'h_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            x,
+            y,
+            radius: 10,
+            growthRate: 6.5 + score * 0.08,
+            active: true,
+            flashTimer: 0,
+            vertices
+        });
+        shakeTime = 0.2;
+    }
+
+    function spawnPowerup() {
+        if (powerups.length >= 2) return;
+        const type = Math.random() < 0.55 ? 'WATER' : 'CEMENT';
+        const x = 120 + Math.random() * (WORLD_W - 240);
+        const y = 170 + Math.random() * (WORLD_H - 300);
+        powerups.push({
+            id: 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+            type,
+            x,
+            y,
+            life: 14.0
+        });
+    }
+
+    function addFloatingText(text, wx, wy, color = '#ffffff') {
+        floatingTexts.push({ text, x: wx, y: wy, color, life: 1.5, maxLife: 1.5 });
+    }
+
+    function applyPatchDamage(hole, amount) {
+        hole.radius -= amount;
+        hole.flashTimer = 0.08;
+        if (hole.radius <= 0 && hole.active) {
+            hole.active = false;
+            score += 20;
+            floodLevel = Math.max(0, floodLevel - 5);
+            shakeTime = Math.max(shakeTime, 0.12);
+            if (currentSpawnInterval > 650) currentSpawnInterval -= 35;
+
+            const newLevel = Math.floor(score / 100);
+            const newRank = Math.floor(score / 200);
+            if (newLevel > currentLevel) {
+                currentLevel = newLevel;
+                updatePlayerUpgrades(p1, currentLevel);
+                updatePlayerUpgrades(p2, currentLevel);
+                if (newRank > currentRank) {
+                    currentRank = newRank;
+                }
+                screenFlashTimer = 0.4;
+                addFloatingText('🔺 升級！工具與速度全面提升！', 500, 420, '#34d399');
+                // 升級清空全場現有破洞
+                for (let h of holes) h.active = false;
+                floodLevel = Math.max(0, floodLevel - 15);
+            }
+            updateHudUI();
+        }
+    }
+
+    function triggerPowerupEffect(item, player) {
+        if (item.type === 'WATER') {
+            player.foam = player.maxFoam;
+            addFloatingText('💧 能量水瓶！材料全滿！', player.x, player.y - 45, '#38bdf8');
+        } else if (item.type === 'CEMENT') {
+            for (let h of holes) {
+                h.radius = 10; // 全部縮回最小初始狀態
+                h.flashTimer = 0.25;
+            }
+            floodLevel = Math.max(0, floodLevel - 12);
+            screenFlashTimer = 0.45;
+            addFloatingText('🧱 強力水泥！全場破洞縮回初始大小！', 500, 350, '#fbbf24');
+            if (netMode === 'HOST') {
+                publishNet({ type: 'CEMENT_TRIGGERED', room: roomCode });
+            }
+        }
+    }
+
+    function updateHudUI() {
+        scoreDisplay.innerText = score;
+        const rName = RANKS[Math.min(currentRank, RANKS.length - 1)];
+        rankDisplay.innerText = rName;
+        floodBar.style.width = Math.min(100, floodLevel) + '%';
+        if (floodLevel > 78) {
+            floodBar.classList.add('danger');
+            dangerWarning.classList.remove('hidden');
+        } else {
+            floodBar.classList.remove('danger');
+            dangerWarning.classList.add('hidden');
+        }
+    }
+
+    function triggerGameOver() {
+        gameState = 'GAMEOVER';
+        if (animId) cancelAnimationFrame(animId);
+        hud.classList.add('hidden');
+        touchControls.classList.add('hidden');
+        gameOverScreen.classList.remove('hidden');
+
+        finalScoreDisplay.innerText = score;
+        const idx = Math.min(currentRank, RANKS.length - 1);
+        finalRankDisplay.innerText = RANKS[idx];
+
+        const quotes = RANK_QUOTES[idx];
+        const randomQuote = quotes[Math.floor(Math.random() * quotes.length)];
+        gameOverMessage.innerText = randomQuote;
+    }
+
+    // --- 單一玩家本地控制更新 ---
+    function updateLocalPlayer(p, deltaTime) {
+        let vx = 0, vy = 0;
+        const gp = readGamepadInput();
+
+        if (keys.left) vx -= 1;
+        if (keys.right) vx += 1;
+        if (keys.up) vy -= 1;
+        if (keys.down) vy += 1;
+        if (gp.x !== 0) vx += gp.x;
+        if (gp.y !== 0) vy += gp.y;
+
+        // 鍵盤/搖桿有輸入時，取消觸控自動導引目標
+        if (vx !== 0 || vy !== 0) {
+            touchTarget = null;
+            const len = Math.hypot(vx, vy);
+            if (len > 1) { vx /= len; vy /= len; }
+        } else if (touchTarget) {
+            const dx = touchTarget.x - p.x;
+            const dy = touchTarget.y - p.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > 10) {
+                vx = dx / dist;
+                vy = dy / dist;
+            } else {
+                // 抵達點擊目標後平穩停止
+                touchTarget = null;
+            }
+        }
+
+        const wantDash = keys.dash || gp.dash || touchDashTrigger;
+        touchDashTrigger = false;
+
+        if (p.dashCooldown > 0) p.dashCooldown -= deltaTime;
+        if (wantDash && p.dashCooldown <= 0 && !p.isDashing) {
+            p.isDashing = true;
+            p.dashTimer = 0.25;
+            p.dashCooldown = 1.3;
+        }
+
+        let speed = p.baseSpeed;
+        if (p.isDashing) {
+            p.dashTimer -= deltaTime;
+            speed *= 2.3;
+            if (p.dashTimer <= 0) p.isDashing = false;
+        }
+
+        const oldX = p.x;
+        p.x += vx * speed * deltaTime;
+        p.y += vy * speed * deltaTime;
+        if (p.x > oldX + 0.1) p.facingRight = true;
+        if (p.x < oldX - 0.1) p.facingRight = false;
+
+        p.x = Math.max(35, Math.min(WORLD_W - 35, p.x));
+        p.y = Math.max(70, Math.min(WORLD_H - 45, p.y));
+
+        // 檢查是否在 5 個補料筒任一範圍內
+        p.refilling = false;
+        for (let st of REFILL_STATIONS) {
+            if (Math.hypot(p.x - st.x, p.y - st.y) <= REFILL_RADIUS) {
+                p.refilling = true;
+                if (p.foam < p.maxFoam) {
+                    p.foam = Math.min(p.maxFoam, p.foam + 65 * deltaTime);
+                }
                 break;
             }
-        }, {passive: false});
-
-        canvas.addEventListener('touchmove', (e) => {
-            if (gameState !== 'PLAYING') return;
-            e.preventDefault();
-            for (let i = 0; i < e.changedTouches.length; i++) {
-                let t = e.changedTouches[i];
-                if (t.identifier === touchTarget.touchId) {
-                    const rect = canvas.getBoundingClientRect();
-                    touchTarget.x = t.clientX - rect.left;
-                    touchTarget.y = t.clientY - rect.top;
-                    break;
-                }
-            }
-        }, {passive: false});
-
-        function endCanvasTouch(e) {
-            for (let i = 0; i < e.changedTouches.length; i++) {
-                let t = e.changedTouches[i];
-                if (t.identifier === touchTarget.touchId) {
-                    touchTarget.active = false;
-                    touchTarget.touchId = null;
-                    break;
-                }
-            }
-        }
-        canvas.addEventListener('touchend', endCanvasTouch);
-        canvas.addEventListener('touchcancel', endCanvasTouch);
-
-        touchShootBtn.addEventListener('touchstart', (e) => { 
-            e.preventDefault(); 
-            e.stopPropagation(); 
-            touchInput.shoot = true; 
-        }, {passive:false});
-        touchShootBtn.addEventListener('touchend', (e) => { 
-            e.preventDefault(); 
-            e.stopPropagation();
-            touchInput.shoot = false; 
-        });
-
-        // --- 輸入控制 (純鍵盤 & 單人搖桿) ---
-        const keys = { up: false, down: false, left: false, right: false, shoot: false, dash: false };
-
-        window.addEventListener('keydown', (e) => {
-            if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = true;
-            if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = true;
-            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
-            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
-            if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.dash = true;
-            if (e.code === 'Space') {
-                keys.shoot = true;
-                e.preventDefault(); 
-            }
-        });
-
-        window.addEventListener('keyup', (e) => {
-            if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = false;
-            if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.down = false;
-            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
-            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
-            if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.dash = false;
-            if (e.code === 'Space') keys.shoot = false;
-        });
-
-        let gamepadInput = { x: 0, y: 0, shoot: false, dash: false };
-
-        function handleGamepad() {
-            gamepadInput = { x: 0, y: 0, shoot: false, dash: false };
-            if (!navigator.getGamepads) return;
-            const gamepads = navigator.getGamepads();
-            
-            for (let i = 0; i < gamepads.length; i++) {
-                const gp = gamepads[i];
-                if (gp) {
-                    const deadzone = 0.25; 
-                    if (gp.axes && gp.axes.length >= 2) {
-                        if (Math.abs(gp.axes[0]) > deadzone) gamepadInput.x += gp.axes[0];
-                        if (Math.abs(gp.axes[1]) > deadzone) gamepadInput.y += gp.axes[1];
-                    }
-                    
-                    if (gp.buttons) {
-                        if (gp.buttons[12] && gp.buttons[12].pressed) gamepadInput.y -= 1;
-                        if (gp.buttons[13] && gp.buttons[13].pressed) gamepadInput.y += 1;
-                        if (gp.buttons[14] && gp.buttons[14].pressed) gamepadInput.x -= 1;
-                        if (gp.buttons[15] && gp.buttons[15].pressed) gamepadInput.x += 1;
-
-                        if (gp.buttons.some((b, idx) => [0, 2, 6, 7].includes(idx) && b.pressed)) {
-                            gamepadInput.shoot = true;
-                        }
-                        if (gp.buttons.some((b, idx) => [1, 4, 5].includes(idx) && b.pressed)) {
-                            gamepadInput.dash = true;
-                        }
-                        if (!gamepadInput.shoot && !gamepadInput.dash) {
-                            for (let bIdx = 0; bIdx < 12; bIdx++) {
-                                if (gp.buttons[bIdx] && gp.buttons[bIdx].pressed) {
-                                    gamepadInput.shoot = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    break; // 單人模式只讀取第一支有效搖桿
-                }
-            }
         }
 
-        // --- 遊戲物件類別 ---
-        class Player {
-            constructor(startX, colorTheme, label) {
-                this.width = 44;
-                this.height = 54;
-                this.x = startX;
-                this.y = canvas.height / 2;
-                this.baseSpeed = 380;
-                this.speed = this.baseSpeed; 
-                this.facingRight = true; 
-                this.colorTheme = colorTheme; 
-                this.label = label || '1P';
-                
-                this.isDashing = false;
-                this.dashTimer = 0;
-                this.dashCooldown = 0;
-
-                this.maxAmmo = 100;
-                this.ammo = this.maxAmmo;
-                this.showEmptyWarning = false;
-                this.drinkTextTimer = 0;
-                this.cementTextTimer = 0;
-
-                this.updateUpgrades(0);
-            }
-
-            updateUpgrades(level) {
-                let minDim = Math.min(canvas.width, canvas.height);
-                let baseR = Math.max(65, Math.min(95, minDim * 0.14)); 
-                let growthR = Math.max(10, Math.min(20, minDim * 0.025)); 
-                this.patchRange = baseR + (level * growthR);
-                
-                this.patchPower = 45 + level * 20;
-                this.baseSpeed = 380 + level * 45;
-
-                this.maxAmmo = 100 + (level * 30);
-                this.ammo = this.maxAmmo;
-            }
-
-            update(deltaTime, inputX, inputY, isDashing) {
-                let oldX = this.x;
-                if (this.drinkTextTimer > 0) this.drinkTextTimer -= deltaTime;
-                if (this.cementTextTimer > 0) this.cementTextTimer -= deltaTime;
-
-                if (this.dashCooldown > 0) this.dashCooldown -= deltaTime;
-                if (isDashing && this.dashCooldown <= 0 && !this.isDashing) {
-                    this.isDashing = true;
-                    this.dashTimer = 0.25; 
-                    this.dashCooldown = 1.5; 
-                }
-
-                if (this.isDashing) {
-                    this.dashTimer -= deltaTime;
-                    this.speed = this.baseSpeed * 2.5; 
-                    if (this.dashTimer <= 0) this.isDashing = false;
-                } else {
-                    this.speed = this.baseSpeed;
-                }
-
-                this.x += inputX * this.speed * deltaTime;
-                this.y += inputY * this.speed * deltaTime;
-                
-                if (this.x > oldX) this.facingRight = true;
-                if (this.x < oldX) this.facingRight = false;
-
-                if (this.x < 30) this.x = 30;
-                if (this.x > canvas.width - 30) this.x = canvas.width - 30;
-                if (this.y < 40) this.y = 40;
-                if (this.y > canvas.height - 40) this.y = canvas.height - 40;
-            }
-
-            draw() {
-                ctx.save();
-                ctx.translate(this.x, this.y);
-                
-                // 玩家代號標示 (1P / 2P)
-                ctx.fillStyle = this.colorTheme.hat;
-                ctx.font = '900 13px sans-serif';
-                ctx.textAlign = 'center';
-                ctx.fillText(this.label, 0, -this.height/2 - 26);
-
-                // 彈藥條
-                ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
-                ctx.fillRect(-25, -this.height/2 - 22, 50, 8);
-                ctx.fillStyle = (this.ammo < this.maxAmmo * 0.3) ? '#EF4444' : '#10B981';
-                ctx.fillRect(-25, -this.height/2 - 22, 50 * (Math.max(0, this.ammo) / this.maxAmmo), 8);
-
-                // 道具提示 或 缺膠警告
-                if (this.cementTextTimer > 0) {
-                    ctx.fillStyle = '#FBBF24';
-                    ctx.font = '900 16px sans-serif';
-                    ctx.textAlign = 'center';
-                    ctx.fillText('🧱 水泥縮小全場破洞！', 0, -this.height/2 - 40);
-                } else if (this.drinkTextTimer > 0) {
-                    ctx.fillStyle = '#38BDF8';
-                    ctx.font = '900 16px sans-serif';
-                    ctx.textAlign = 'center';
-                    ctx.fillText('⚡ 能量水補滿！', 0, -this.height/2 - 40);
-                } else if (this.showEmptyWarning) {
-                    ctx.fillStyle = '#EF4444';
-                    ctx.font = '900 15px sans-serif';
-                    ctx.textAlign = 'center';
-                    ctx.fillText('缺膠！快補料', 0, -this.height/2 - 38);
-                }
-
-                ctx.strokeStyle = this.isDashing ? 'rgba(59, 130, 246, 0.5)' : 'rgba(255, 255, 255, 0.2)';
-                ctx.lineWidth = 2;
-                ctx.beginPath();
-                ctx.arc(0, 0, this.patchRange, 0, Math.PI*2);
-                ctx.stroke();
-
-                if (!this.facingRight) {
-                    ctx.scale(-1, 1); 
-                }
-                
-                // 身體
-                ctx.fillStyle = this.colorTheme.body; 
-                ctx.fillRect(-this.width/2, -this.height/2, this.width, this.height);
-                
-                // 反光條
-                ctx.fillStyle = this.colorTheme.stripe;
-                ctx.fillRect(-this.width/2, -this.height/4, this.width, 8);
-                ctx.fillRect(-this.width/2, this.height/4 - 2, this.width, 8);
-
-                // 頭部
-                ctx.fillStyle = '#FCD34D';
-                ctx.beginPath();
-                ctx.arc(0, -this.height/2 - 5, 17, 0, Math.PI * 2);
-                ctx.fill();
-
-                // 安全帽
-                ctx.fillStyle = this.colorTheme.hat;
-                ctx.beginPath();
-                ctx.arc(0, -this.height/2 - 9, 18, Math.PI, 0);
-                ctx.fill();
-                ctx.fillRect(-5, -this.height/2 - 9, 26, 6);
-
-                // 膠槍
-                ctx.fillStyle = '#9CA3AF';
-                ctx.fillRect(10, -5, 32, 10); 
-                ctx.fillStyle = '#4B5563'; 
-                ctx.fillRect(15, -5, 10, 16); 
-
-                // 衝刺特效
-                if (this.isDashing) {
-                    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-                    ctx.beginPath();
-                    ctx.arc(-25, 15, 10, 0, Math.PI*2);
-                    ctx.fill();
-                }
-
-                ctx.restore();
-            }
-        }
-
-        class Hole {
-            constructor(x, y, radius, vertices) {
-                this.x = x !== undefined ? x : Math.random() * (canvas.width - 140) + 70;
-                this.y = y !== undefined ? y : Math.random() * (canvas.height - 160) + 80; 
-                this.radius = radius !== undefined ? radius : 5;
-                this.growthRate = baseGrowthRate + (score * 0.15); 
-                this.active = true;
-                this.flashTimer = 0;
-                
-                if (vertices) {
-                    this.vertices = vertices;
-                } else {
-                    this.vertices = [];
-                    let points = 6 + Math.floor(Math.random()*5);
-                    for(let i=0; i<points; i++) {
-                        let angle = (i / points) * Math.PI * 2;
-                        let dist = 0.3 + Math.random() * 0.7; 
-                        this.vertices.push({angle, dist});
-                    }
-                }
-            }
-
-            update(deltaTime) {
-                this.radius += this.growthRate * deltaTime;
-                if (this.flashTimer > 0) this.flashTimer -= deltaTime;
-                
-                let waterSpawnChance = this.radius * 0.08;
-                if (Math.random() < waterSpawnChance) {
-                    particles.push(new WaterParticle(this.x, this.y, this.radius));
-                }
-            }
-
-            draw() {
-                ctx.save();
-                ctx.translate(this.x, this.y);
-                
-                if (this.flashTimer > 0) {
-                    ctx.fillStyle = '#F3F4F6'; 
-                } else {
-                    ctx.fillStyle = '#0a0a0a'; 
-                }
-
-                ctx.beginPath();
-                for(let i=0; i<this.vertices.length; i++) {
-                    let v = this.vertices[i];
-                    let px = Math.cos(v.angle) * this.radius * v.dist;
-                    let py = Math.sin(v.angle) * this.radius * v.dist;
-                    if(i===0) ctx.moveTo(px, py);
-                    else ctx.lineTo(px, py);
-                }
-                ctx.closePath();
-                ctx.fill();
-                
-                ctx.strokeStyle = '#1f2937';
-                ctx.lineWidth = 3;
-                ctx.stroke();
-                
-                ctx.restore();
-            }
-        }
-
-        class WaterParticle {
-            constructor(x, y, holeRadius) {
-                this.x = x + (Math.random()-0.5)*holeRadius;
-                this.y = y + (Math.random()-0.5)*holeRadius;
-                this.vx = (Math.random() - 0.5) * (50 + holeRadius * 1.5);
-                this.vy = Math.random() * (100 + holeRadius * 2) + 30; 
-                this.life = 0.4 + Math.random() * 0.6;
-                this.maxLife = this.life;
-                this.radius = Math.random() * 4 + 2;
-                this.color = Math.random() > 0.5 ? '#3B82F6' : '#93C5FD'; 
-            }
-            update(deltaTime) {
-                this.x += this.vx * deltaTime;
-                this.y += this.vy * deltaTime;
-                this.vy += 250 * deltaTime; 
-                this.life -= deltaTime;
-            }
-            draw() {
-                ctx.globalAlpha = Math.max(0, this.life / this.maxLife);
-                ctx.fillStyle = this.color;
-                ctx.beginPath();
-                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.globalAlpha = 1.0;
-            }
-        }
-
-        class FoamParticle {
-            constructor(playerX, playerY, facingRight, targetX, targetY) {
-                let gunOffsetX = facingRight ? 42 : -42;
-                this.x = playerX + gunOffsetX; 
-                this.y = playerY - 5;
-                
-                let dx = targetX - this.x;
-                let dy = targetY - this.y;
-                let angle = Math.atan2(dy, dx) + (Math.random()-0.5)*0.5; 
-                let speed = 500 + Math.random() * 200;
-                
-                this.vx = Math.cos(angle) * speed;
-                this.vy = Math.sin(angle) * speed;
-                this.life = 0.15; 
-                this.maxLife = this.life;
-                this.radius = Math.random() * 4 + 4;
-            }
-            update(deltaTime) {
-                this.x += this.vx * deltaTime;
-                this.y += this.vy * deltaTime;
-                this.life -= deltaTime;
-                this.radius += 20 * deltaTime; 
-            }
-            draw() {
-                ctx.globalAlpha = Math.max(0, this.life / this.maxLife);
-                ctx.fillStyle = '#FFFFFF';
-                ctx.beginPath();
-                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.globalAlpha = 1.0;
-            }
-        }
-
-        let players = [];
-
-        function spawnHoleManager(deltaTime) {
-            holeSpawnTimer += deltaTime * 1000;
-            if (holeSpawnTimer > currentSpawnInterval) {
-                holes.push(new Hole());
-                holeSpawnTimer = 0;
-                shakeTime = 0.25; 
-            }
-        }
-
-        function spawnWaterBottleManager(deltaTime) {
-            waterBottleSpawnTimer += deltaTime;
-            if (waterBottleSpawnTimer > 10.0) {
-                if (waterBottles.length < 2) {
-                    waterBottles.push(new WaterBottle());
-                }
-                waterBottleSpawnTimer = 0;
-            }
-        }
-
-        function spawnCementBagManager(deltaTime) {
-            cementBagSpawnTimer += deltaTime;
-            if (cementBagSpawnTimer > 16.0) { // 每 16 秒有機會在場上生成一包強力水泥
-                if (cementBags.length < 1) {
-                    cementBags.push(new CementBag());
-                }
-                cementBagSpawnTimer = 0;
-            }
-        }
-
-        function drawWallBackground() {
-            ctx.fillStyle = '#4B5563'; 
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            
-            ctx.strokeStyle = '#374151';
-            ctx.lineWidth = 2;
-            const tileSize = 100;
-            for (let x = 0; x < canvas.width; x += tileSize) {
-                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
-            }
-            for (let y = 0; y < canvas.height; y += tileSize) {
-                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
-            }
-        }
-
-        // --- 網路雙人連線 (三路雲端伺服器併發轉發，100% 穿透防火牆) ---
-        let mqttClients = [];
-        const BROKER_URLS = [
-            'wss://broker.emqx.io:8084/mqtt',
-            'wss://broker.hivemq.com:8884/mqtt',
-            'wss://test.mosquitto.org:8081/mqtt'
-        ];
-
-        function cleanupNetwork() {
-            for (let c of mqttClients) {
-                try { c.end(true); } catch(e) {}
-            }
-            mqttClients = [];
-        }
-
-        function sendNetMsg(obj) {
-            const payload = JSON.stringify(obj);
-            for (let c of mqttClients) {
-                if (c && c.connected && roomTopic) {
-                    try { c.publish(roomTopic, payload); } catch(e) {}
-                }
-            }
-        }
-
-        function connectMultiBrokers(onConnectedCallback, onMessageCallback) {
-            cleanupNetwork();
-            let hasTriggeredConnect = false;
-            let processedMsgIds = new Set();
-
-            BROKER_URLS.forEach((url) => {
-                try {
-                    const client = mqtt.connect(url, { connectTimeout: 5000, reconnectPeriod: 2000 });
-                    mqttClients.push(client);
-
-                    client.on('connect', () => {
-                        client.subscribe(roomTopic, () => {
-                            if (!hasTriggeredConnect) {
-                                hasTriggeredConnect = true;
-                                onConnectedCallback();
-                            }
-                        });
-                    });
-
-                    client.on('message', (topic, message) => {
-                        try {
-                            const data = JSON.parse(message.toString());
-                            // 防止多伺服器重複執行同一個一次性指令
-                            if (data.msgId) {
-                                if (processedMsgIds.has(data.msgId)) return;
-                                processedMsgIds.add(data.msgId);
-                                if (processedMsgIds.size > 200) {
-                                    const first = processedMsgIds.values().next().value;
-                                    processedMsgIds.delete(first);
-                                }
-                            }
-                            onMessageCallback(data);
-                        } catch(e) {}
-                    });
-                } catch(err) {}
-            });
-        }
-
-        window.startSinglePlayer = function() {
-            cleanupNetwork();
-            mpRole = 'NONE';
-            onlineBadge.classList.add('hidden');
-            window.initWallGame();
-        };
-
-        window.forceStartOnline = function() {
-            onlineBadge.classList.remove('hidden');
-            sendNetMsg({ type: 'START_GAME', msgId: Date.now() + Math.random() });
-            if (gameState !== 'PLAYING') {
-                window.initWallGame(true);
-            }
-        };
-
-        window.createOnlineRoom = function() {
-            roomCode = Math.floor(1000 + Math.random() * 9000).toString();
-            roomTopic = 'wallpatcher/azhi2026_v3/room/' + roomCode;
-            mpRole = 'HOST';
-            
-            mpStatusText.classList.remove('hidden');
-            mpStatusText.innerHTML = '⏳ 正在連接三路雲端大廳...';
-            
-            connectMultiBrokers(
-                () => {
-                    mpStatusText.innerHTML = `
-                        <div class="bg-blue-950/90 border border-blue-400 p-2.5 rounded-lg mt-1 text-center">
-                            <div>✅ 雲端房間已開啟！請另一台手機/電腦輸入房號：</div>
-                            <div class="my-1.5"><span class="text-2xl text-yellow-300 font-black bg-black px-4 py-1 rounded tracking-widest border border-yellow-500">${roomCode}</span></div>
-                            <div class="text-xs text-gray-300 mb-2">對方按下「加入(2P)」即會自動進場，或你也可以：</div>
-                            <button onclick="window.forceStartOnline()" class="bg-amber-500 hover:bg-amber-400 text-black font-black py-1.5 px-4 rounded text-xs cursor-pointer shadow">
-                                🚀 直接先進場邊玩邊等 (對方隨時可連入)
-                            </button>
-                        </div>`;
-                },
-                (data) => {
-                    if (mpRole === 'HOST') {
-                        if (data.type === 'JOIN') {
-                            sendNetMsg({ type: 'START_GAME', msgId: Date.now() + Math.random() });
-                            onlineBadge.classList.remove('hidden');
-                            if (gameState !== 'PLAYING') {
-                                window.initWallGame(true);
-                            }
-                        } else if (data.type === 'INPUT') {
-                            clientInputData = data;
-                        } else if (data.type === 'RESTART') {
-                            window.initWallGame();
-                        }
-                    }
-                }
-            );
-        };
-
-        window.joinOnlineRoom = function() {
-            let code = roomCodeInput.value.trim();
-            if (code.length !== 4) {
-                mpStatusText.classList.remove('hidden');
-                mpStatusText.innerText = '⚠️ 請先在框框內輸入 4 位數字房號！';
-                return;
-            }
-            if (mpRole === 'HOST' && code === roomCode) {
-                mpStatusText.classList.remove('hidden');
-                mpStatusText.innerHTML = `<span class="text-red-400">⚠️ 你已經是【${roomCode}】的 1P 主機了！請用『另一支手機或開新分頁』輸入 ${roomCode} 來加入喔！</span>`;
-                return;
-            }
-
-            roomCode = code;
-            roomTopic = 'wallpatcher/azhi2026_v3/room/' + roomCode;
-            mpRole = 'CLIENT';
-
-            mpStatusText.classList.remove('hidden');
-            mpStatusText.innerHTML = `⏳ 正在連線至房間 <b>${code}</b>...`;
-
-            let joinRetryInterval = null;
-
-            connectMultiBrokers(
-                () => {
-                    sendNetMsg({ type: 'JOIN', msgId: Date.now() + Math.random() });
-                    mpStatusText.innerHTML = `
-                        <div class="text-center">
-                            <div>📡 已送出連線訊號至房間 <b>${code}</b>！等待 1P 主機回應...</div>
-                            <button onclick="window.forceStartOnline()" class="mt-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black py-1.5 px-4 rounded text-xs cursor-pointer shadow">
-                                🚀 若主機已進場，點此直接切入畫面
-                            </button>
-                        </div>`;
-                    joinRetryInterval = setInterval(() => {
-                        if (gameState !== 'PLAYING' && mpRole === 'CLIENT') {
-                            sendNetMsg({ type: 'JOIN', msgId: Date.now() + Math.random() });
-                        } else {
-                            clearInterval(joinRetryInterval);
-                        }
-                    }, 700);
-                },
-                (data) => {
-                    if (mpRole === 'CLIENT') {
-                        if (data.type === 'START_GAME' || data.type === 'STATE') {
-                            if (joinRetryInterval) clearInterval(joinRetryInterval);
-                            onlineBadge.classList.remove('hidden');
-                            if (gameState !== 'PLAYING' && data.gameState !== 'GAMEOVER') {
-                                window.initWallGame(true);
-                            }
-                            if (data.type === 'STATE') {
-                                applyNetworkState(data);
-                            }
-                        } else if (data.type === 'RESTART') {
-                            window.initWallGame(true);
-                        }
-                    }
-                }
-            );
-        };
-
-        // 2P 客戶端接收主機同步過來的畫面狀態 (自動依兩邊螢幕比例換算座標)
-        function applyNetworkState(s) {
-            if (gameState !== 'PLAYING' && s.gameState === 'PLAYING') {
-                window.initWallGame(true);
-            }
-            let rx = canvas.width / (s.w || canvas.width);
-            let ry = canvas.height / (s.h || canvas.height);
-
-            score = s.score;
-            scoreDisplay.innerText = score;
-            if (currentRank !== s.rank) {
-                currentRank = s.rank;
-                rankDisplay.innerText = currentRank < ranks.length ? ranks[currentRank] : ranks[ranks.length - 1];
-            }
-            floodLevel = s.flood;
-            levelUpTextTimer = s.lvlTimer;
-            cementEffectTimer = s.cemTimer;
-            screenFlashTimer = Math.max(screenFlashTimer, s.flashTimer);
-            shakeTime = Math.max(shakeTime, s.shake);
-
-            if (s.players && players.length === s.players.length) {
-                for (let i = 0; i < s.players.length; i++) {
-                    let sp = s.players[i];
-                    let p = players[i];
-                    p.x = sp.x * rx;
-                    p.y = sp.y * ry;
-                    p.facingRight = sp.fr;
-                    p.ammo = sp.ammo;
-                    p.maxAmmo = sp.maxAmmo;
-                    p.patchRange = sp.range * Math.min(rx, ry);
-                    p.isDashing = sp.dash;
-                    p.showEmptyWarning = sp.empty;
-                    p.drinkTextTimer = sp.drink;
-                    p.cementTextTimer = sp.cement;
-
-                    // 2P 端同步噴發泡棉粒子與水花特效
-                    if (sp.shooting && sp.tx !== null) {
-                        foamParticles.push(new FoamParticle(p.x, p.y, p.facingRight, sp.tx * rx, sp.ty * ry));
-                    }
-                }
-            }
-
-            holes = s.holes.map(h => {
-                let hole = new Hole(h.x * rx, h.y * ry, h.r, h.v);
-                hole.flashTimer = h.ft;
-                if (Math.random() < hole.radius * 0.05) {
-                    particles.push(new WaterParticle(hole.x, hole.y, hole.radius));
-                }
-                return hole;
-            });
-
-            waterBottles = s.bottles.map(b => new WaterBottle(b.x * rx, b.y * ry, b.l));
-            cementBags = s.cements.map(c => new CementBag(c.x * rx, c.y * ry, c.l));
-
-            if (s.gameState === 'GAMEOVER' && gameState !== 'GAMEOVER') {
-                gameOver(s.overMsg);
-            }
-        }
-
-        // --- 遊戲流程控制 (支援單人與網路雙人合作) ---
-        window.initWallGame = function(fromNetwork) {
-            if (!fromNetwork && mpRole === 'CLIENT' && mqttClients.some(c => c.connected)) {
-                sendNetMsg({ type: 'RESTART', msgId: Date.now() + Math.random() });
-                return;
-            }
-            if (!fromNetwork && mpRole === 'HOST' && mqttClients.some(c => c.connected)) {
-                sendNetMsg({ type: 'RESTART', msgId: Date.now() + Math.random() });
-            }
-
-            resizeCanvas();
-            
-            players = [];
-            if (mpRole === 'HOST' || mpRole === 'CLIENT') {
-                // 網路雙人模式：同時出現 1P 橘色工人與 2P 藍色工人
-                players.push(new Player(canvas.width / 2 - 70, { body: '#EA580C', stripe: '#EAB308', hat: '#EAB308' }, '1P 主機'));
-                players.push(new Player(canvas.width / 2 + 70, { body: '#2563EB', stripe: '#34D399', hat: '#38BDF8' }, '2P 隊友'));
-            } else {
-                // 單人模式
-                players.push(new Player(canvas.width / 2, { body: '#EA580C', stripe: '#EAB308', hat: '#EAB308' }, '1P'));
-            }
-
-            score = 0;
-            currentLevel = 0;
-            currentRank = 0;
-            scoreDisplay.innerText = score;
-            rankDisplay.innerText = ranks[0];
-            holes = [];
-            particles = [];
-            foamParticles = [];
-            waterBottles = [];
-            cementBags = [];
-            currentSpawnInterval = 2500;
-            floodLevel = 0;
-            shakeTime = 0;
-            holeSpawnTimer = 0;
-            waterBottleSpawnTimer = 0;
-            cementBagSpawnTimer = 0;
-            levelUpTextTimer = 0;
-            cementEffectTimer = 0;
-            screenFlashTimer = 0; 
-            touchTarget.active = false;
-            
-            holes.push(new Hole()); 
-
-            gameState = 'PLAYING';
-            startScreen.classList.add('hidden');
-            gameOverScreen.classList.add('hidden');
-            hud.classList.remove('hidden');
-            dangerWarning.classList.add('hidden');
-            
-            lastTime = performance.now();
-            if(animationFrameId) cancelAnimationFrame(animationFrameId);
-            animationFrameId = requestAnimationFrame(gameLoop);
-        };
-
-        function gameOver(syncedMsg) {
-            gameState = 'GAMEOVER';
-            cancelAnimationFrame(animationFrameId);
-            hud.classList.add('hidden');
-            gameOverScreen.classList.remove('hidden');
-            finalScoreDisplay.innerText = score;
-            
-            let rankName = currentRank < ranks.length ? ranks[currentRank] : ranks[ranks.length - 1];
-            finalRankDisplay.innerText = rankName;
-            
-            if (syncedMsg) {
-                gameOverMessage.innerText = syncedMsg;
-                return;
-            }
-
-            // 21種趣味結算評語
-            const rankMessages = [
-                ["被罵到臭頭，明天不用來了。", "這技術...你是來幫忙淹水的嗎？", "老闆看著地下室，陷入了深深的沉思..."],
-                ["還要多練練，工頭對你直搖頭。", "材料都浪費了，回家面壁反省吧！", "勉強補了幾圈，但動作還是不夠快啊。"],
-                ["勉強及格，但地下室還是泡湯了。", "有點樣子了，下次記得跑快點！", "雖然淹水了，但你的汗水老闆有看到。"],
-                ["盡力了，這漏水速度連師傅都難救。", "技術不錯，可惜這牆壁實在太爛！", "你已經做得很好了，是天要亡我啊！"],
-                ["主任辛苦了！雖然淹水但大家都平安。", "指揮若定！可惜水壓太強了！", "這場戰役你打得很漂亮，雖敗猶榮！"],
-                ["不愧是傳奇！這場水災雖敗猶榮！", "神乎其技的補洞法！真不愧是傳奇！", "連水神都為你填補裂縫的技術感到震驚！"],
-                ["神啊！您已經盡力了，是這棟樓太爛！", "補漏之神降臨！這已經是人類的極限了！", "膜拜！請受小的一拜！這樓沒救但你超神！"]
-            ];
-            
-            let msgGroup = rankMessages[Math.min(currentRank, rankMessages.length - 1)];
-            let randomMsg = msgGroup[Math.floor(Math.random() * msgGroup.length)];
-            gameOverMessage.innerText = randomMsg;
-        }
-
-        // 讀取本機玩家的操作輸入
-        function getLocalPlayerInput(refPlayer) {
-            let inputX = 0, inputY = 0;
-            if (keys.left) inputX -= 1;
-            if (keys.right) inputX += 1;
-            if (keys.up) inputY -= 1;
-            if (keys.down) inputY += 1;
-
-            if (touchTarget.active && refPlayer) {
-                let dx = touchTarget.x - refPlayer.x;
-                let dy = touchTarget.y - refPlayer.y;
-                let dist = Math.hypot(dx, dy);
-                if (dist > 10) { 
-                    inputX += dx / dist;
-                    inputY += dy / dist;
-                }
-            }
-            if (gamepadInput.x !== 0) inputX += gamepadInput.x;
-            if (gamepadInput.y !== 0) inputY += gamepadInput.y;
-
-            let length = Math.hypot(inputX, inputY);
-            if (length > 1) { inputX /= length; inputY /= length; }
-
-            let shoot = keys.shoot || touchInput.shoot || gamepadInput.shoot;
-            let dash = keys.dash || touchInput.dash || gamepadInput.dash;
-            touchInput.dash = false;
-
-            return { x: inputX, y: inputY, shoot, dash };
-        }
-
-        function gameLoop(timestamp) {
-            if (gameState !== 'PLAYING') return;
-            const deltaTime = Math.min((timestamp - lastTime) / 1000, 0.1); 
-            lastTime = timestamp;
-
-            handleGamepad();
-
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            
-            ctx.save();
-            if (shakeTime > 0) {
-                let dx = (Math.random() - 0.5) * 10;
-                let dy = (Math.random() - 0.5) * 10;
-                ctx.translate(dx, dy);
-                shakeTime -= deltaTime;
-            }
-
-            drawWallBackground();
-
-            // --- 若為 2P 客戶端 (CLIENT)，傳送操作給 1P 主機並繪製同步畫面 ---
-            if (mpRole === 'CLIENT') {
-                let myPlayer = players[1] || players[0];
-                let localIn = getLocalPlayerInput(myPlayer);
-                netSyncTimer += deltaTime;
-                if (netSyncTimer >= 0.04 || localIn.dash) {
-                    netSyncTimer = 0;
-                    sendNetMsg({
-                        type: 'INPUT',
-                        x: Number(localIn.x.toFixed(2)),
-                        y: Number(localIn.y.toFixed(2)),
-                        shoot: localIn.shoot,
-                        dash: localIn.dash
-                    });
-                }
-
-                for (let station of supplyStations) station.draw();
-                for (let b of waterBottles) { b.floatTime += deltaTime * 5; b.draw(); }
-                for (let c of cementBags) { c.floatTime += deltaTime * 4; c.draw(); }
-                for (let h of holes) h.draw();
-
-                if (touchTarget.active) {
-                    ctx.save();
-                    ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
-                    ctx.lineWidth = 3;
-                    ctx.beginPath();
-                    ctx.arc(touchTarget.x, touchTarget.y, 18, 0, Math.PI * 2);
-                    ctx.stroke();
-                    ctx.restore();
-                }
-
-                for (let i = particles.length - 1; i >= 0; i--) {
-                    particles[i].update(deltaTime);
-                    particles[i].draw();
-                    if (particles[i].life <= 0) particles.splice(i, 1);
-                }
-                for (let i = foamParticles.length - 1; i >= 0; i--) {
-                    foamParticles[i].update(deltaTime);
-                    foamParticles[i].draw();
-                    if (foamParticles[i].life <= 0) foamParticles.splice(i, 1);
-                }
-                for (let p of players) p.draw();
-
-                if (cementEffectTimer > 0) {
-                    ctx.save();
-                    ctx.fillStyle = `rgba(251, 191, 36, ${Math.min(1, cementEffectTimer * 1.5)})`; 
-                    ctx.font = '900 26px sans-serif';
-                    ctx.textAlign = 'center';
-                    ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
-                    ctx.shadowBlur = 15;
-                    ctx.fillText('🧱 強力水泥發動！全場破洞縮回初始大小！', canvas.width / 2, canvas.height / 2 - 120);
-                    ctx.restore();
-                }
-                if (levelUpTextTimer > 0) {
-                    ctx.save();
-                    ctx.fillStyle = `rgba(52, 211, 153, ${Math.min(1, levelUpTextTimer * 1.5)})`; 
-                    ctx.font = '900 28px sans-serif';
-                    ctx.textAlign = 'center';
-                    ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
-                    ctx.shadowBlur = 15;
-                    ctx.fillText('🔺 升級！彈匣擴充與全場清空！', canvas.width / 2, canvas.height / 2 - 80);
-                    ctx.restore();
-                }
-
-                let waterH = canvas.height * (floodLevel / 100);
-                ctx.fillStyle = 'rgba(29, 78, 216, 0.5)'; 
-                ctx.fillRect(0, canvas.height - waterH, canvas.width, waterH);
-                ctx.restore();
-
-                if (screenFlashTimer > 0) {
-                    ctx.fillStyle = `rgba(255, 255, 255, ${screenFlashTimer * 2})`;
-                    ctx.fillRect(0, 0, canvas.width, canvas.height);
-                    screenFlashTimer -= deltaTime;
-                }
-
-                floodBar.style.width = Math.min(floodLevel, 100) + '%';
-                if (floodLevel > 80) {
-                    floodBar.classList.replace('bg-blue-500', 'bg-red-500');
-                    dangerWarning.classList.remove('hidden');
-                } else {
-                    floodBar.classList.replace('bg-red-500', 'bg-blue-500');
-                    dangerWarning.classList.add('hidden');
-                }
-
-                animationFrameId = requestAnimationFrame(gameLoop);
-                return;
-            }
-            
-            // --- 以下為單人模式 或 1P 主機 (HOST) 權威運算 ---
-            for (let station of supplyStations) {
-                station.draw();
-            }
-
-            spawnWaterBottleManager(deltaTime);
-            for (let i = waterBottles.length - 1; i >= 0; i--) {
-                waterBottles[i].update(deltaTime);
-                waterBottles[i].draw();
-                if (waterBottles[i].life <= 0) {
-                    waterBottles.splice(i, 1);
-                }
-            }
-
-            spawnCementBagManager(deltaTime);
-            for (let i = cementBags.length - 1; i >= 0; i--) {
-                cementBags[i].update(deltaTime);
-                cementBags[i].draw();
-                if (cementBags[i].life <= 0) {
-                    cementBags.splice(i, 1);
-                }
-            }
-
-            if (touchTarget.active) {
-                ctx.save();
-                ctx.strokeStyle = 'rgba(250, 204, 21, 0.75)';
-                ctx.lineWidth = 3;
-                ctx.beginPath();
-                ctx.arc(touchTarget.x, touchTarget.y, 18, 0, Math.PI * 2);
-                ctx.stroke();
-                ctx.fillStyle = 'rgba(250, 204, 21, 0.3)';
-                ctx.fill();
-                ctx.restore();
-            }
-
-            // 更新所有場上工人 (單人 1 位，連線雙人 2 位)
-            for (let pIdx = 0; pIdx < players.length; pIdx++) {
-                let p = players[pIdx];
-                let pIn = (pIdx === 0) ? getLocalPlayerInput(p) : clientInputData;
-
-                p.update(deltaTime, pIn.x, pIn.y, pIn.dash);
-                if (pIdx === 1) clientInputData.dash = false;
-
-                // 檢查靠近 3 處補料桶
-                for (let station of supplyStations) {
-                    let distToBucket = Math.hypot(p.x - station.x, p.y - station.y);
-                    if (distToBucket < 85) {
-                        p.ammo = Math.min(p.maxAmmo, p.ammo + 130 * deltaTime);
-                        station.isRefilling = true;
+        // 發射補膠邏輯
+        const wantShoot = keys.shoot || gp.shoot || touchShootActive;
+        if (p.emptyWarnTimer > 0) p.emptyWarnTimer -= deltaTime;
+
+        if (wantShoot) {
+            if (p.foam > 0) {
+                p.isShooting = true;
+                p.foam = Math.max(0, p.foam - 26 * deltaTime);
+
+                // 尋找範圍內最近的洞
+                let closest = null;
+                let minDist = p.patchRange;
+                for (let h of holes) {
+                    if (!h.active) continue;
+                    const d = Math.hypot(h.x - p.x, h.y - p.y);
+                    if (d < minDist) {
+                        minDist = d;
+                        closest = h;
                     }
                 }
 
-                // 檢查拾取能量水瓶 (補滿材料)
-                for (let b = waterBottles.length - 1; b >= 0; b--) {
-                    let bottle = waterBottles[b];
-                    if (Math.hypot(p.x - bottle.x, p.y - bottle.y) < 52) {
-                        p.ammo = p.maxAmmo;
-                        p.drinkTextTimer = 1.5;
-                        waterBottles.splice(b, 1);
-                    }
-                }
-
-                // 檢查拾取強力水泥包 (全場破洞縮小回最小初始半徑 5)
-                for (let c = cementBags.length - 1; c >= 0; c--) {
-                    let bag = cementBags[c];
-                    if (Math.hypot(p.x - bag.x, p.y - bag.y) < 55) {
-                        for (let h of holes) {
-                            h.radius = 5; // 所有洞回復到最小的初始狀態！
-                            h.flashTimer = 0.4;
-                        }
-                        floodLevel = Math.max(0, floodLevel - 12);
-                        p.cementTextTimer = 2.0;
-                        cementEffectTimer = 2.2;
-                        screenFlashTimer = 0.35;
-                        shakeTime = 0.35;
-                        cementBags.splice(c, 1);
-                    }
-                }
-
-                let actuallyShooting = pIn.shoot && p.ammo > 0;
-                p.showEmptyWarning = pIn.shoot && p.ammo <= 0;
-                p._netShooting = actuallyShooting;
-                p._netTx = null;
-                p._netTy = null;
-
-                if (actuallyShooting) {
-                    p.ammo -= 35 * deltaTime;
-                    
-                    let closest = null;
-                    let minDist = p.patchRange;
-                    for (let h of holes) {
-                        let dist = Math.hypot(h.x - p.x, h.y - p.y);
-                        if (dist < minDist) {
-                            minDist = dist;
-                            closest = h;
-                        }
-                    }
-
-                    if (closest) {
-                        p._netTx = closest.x;
-                        p._netTy = closest.y;
-                        foamParticles.push(new FoamParticle(p.x, p.y, p.facingRight, closest.x, closest.y));
-                        closest.radius -= p.patchPower * deltaTime;
-                        closest.flashTimer = 0.08; 
-                        
-                        if (closest.radius <= 0) {
-                            closest.active = false;
-                            score += 20;
-                            scoreDisplay.innerText = score;
-                            
-                            let newLevel = Math.floor(score / 100); 
-                            let newRank = Math.floor(score / 200);  
-                            
-                            if (newLevel > currentLevel) {
-                                currentLevel = newLevel;
-                                for (let allP of players) allP.updateUpgrades(currentLevel);
-                                
-                                if (newRank > currentRank) {
-                                    currentRank = newRank;
-                                    let rankName = currentRank < ranks.length ? ranks[currentRank] : ranks[ranks.length - 1];
-                                    rankDisplay.innerText = rankName;
-                                }
-
-                                levelUpTextTimer = 2.0; 
-                                screenFlashTimer = 0.5; 
-                                shakeTime = 0.5; 
-                                
-                                for (let h of holes) {
-                                    for(let k=0; k<3; k++) {
-                                        foamParticles.push(new FoamParticle(p.x, p.y, p.facingRight, h.x, h.y));
-                                    }
-                                    h.active = false; 
-                                }
-                                floodLevel = Math.max(0, floodLevel - 20); 
-                            }
-
-                            floodLevel = Math.max(0, floodLevel - 6); 
-                            shakeTime = Math.max(shakeTime, 0.15); 
-                            if (currentSpawnInterval > minSpawnInterval) {
-                                currentSpawnInterval -= 40; 
-                            }
-                        }
+                if (closest) {
+                    spawnFoam(p, closest.x, closest.y);
+                    const dmg = p.patchPower * deltaTime;
+                    if (netMode === 'GUEST') {
+                        // 2P 本地立即縮小提升手感，同時通知 1P 主機結算
+                        closest.radius = Math.max(1, closest.radius - dmg);
+                        closest.flashTimer = 0.08;
+                        publishNet({ type: 'P2_PATCH', room: roomCode, holeId: closest.id, amount: dmg });
                     } else {
-                        let dummyTargetX = p.facingRight ? p.x + 100 : p.x - 100;
-                        p._netTx = dummyTargetX;
-                        p._netTy = p.y;
-                        foamParticles.push(new FoamParticle(p.x, p.y, p.facingRight, dummyTargetX, p.y));
+                        applyPatchDamage(closest, dmg);
                     }
+                } else {
+                    const tx = p.facingRight ? p.x + 80 : p.x - 80;
+                    spawnFoam(p, tx, p.y);
+                }
+            } else {
+                p.isShooting = false;
+                if (p.emptyWarnTimer <= 0) {
+                    p.emptyWarnTimer = 0.9;
+                    addFloatingText('⚠️ 缺膠！快去補料筒！', p.x, p.y - 45, '#f87171');
                 }
             }
+        } else {
+            p.isShooting = false;
+        }
 
-            spawnHoleManager(deltaTime);
+        // 檢查道具拾取
+        for (let i = powerups.length - 1; i >= 0; i--) {
+            const item = powerups[i];
+            if (Math.hypot(p.x - item.x, p.y - item.y) < 55) {
+                if (netMode === 'GUEST') {
+                    if (item.type === 'WATER') p.foam = p.maxFoam;
+                    publishNet({ type: 'P2_PICKUP', room: roomCode, powerupId: item.id });
+                    powerups.splice(i, 1);
+                } else {
+                    triggerPowerupEffect(item, p);
+                    powerups.splice(i, 1);
+                }
+            }
+        }
+    }
 
-            let totalLeakArea = 0;
+    function spawnFoam(player, tx, ty) {
+        const gunX = player.x + (player.facingRight ? 35 : -35);
+        const gunY = player.y - 5;
+        const angle = Math.atan2(ty - gunY, tx - gunX) + (Math.random() - 0.5) * 0.4;
+        const speed = 420 + Math.random() * 150;
+        foamParticles.push({
+            x: gunX,
+            y: gunY,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            life: 0.16,
+            maxLife: 0.16,
+            r: 5 + Math.random() * 4
+        });
+    }
+
+    // --- 網路同步計時器 ---
+    let netSyncTimer = 0;
+
+    // --- 主遊戲迴圈 ---
+    function gameLoop(timestamp) {
+        if (gameState !== 'PLAYING') return;
+        const deltaTime = Math.min((timestamp - lastTime) / 1000, 0.1);
+        lastTime = timestamp;
+
+        // 1. 更新本地玩家操控
+        if (netMode === 'GUEST') {
+            updateLocalPlayer(p2, deltaTime);
+            // 2P 遠端隊友發射動畫粒子
+            if (p1.isShooting) {
+                spawnFoam(p1, p1.facingRight ? p1.x + 80 : p1.x - 80, p1.y);
+            }
+        } else {
+            updateLocalPlayer(p1, deltaTime);
+            if (netMode === 'HOST' && p2.isShooting) {
+                spawnFoam(p2, p2.facingRight ? p2.x + 80 : p2.x - 80, p2.y);
+            }
+        }
+
+        // 2. 主機 / 單人模式負責世界邏輯 (生洞、生道具、計算水位)
+        if (netMode !== 'GUEST') {
+            holeSpawnTimer += deltaTime * 1000;
+            if (holeSpawnTimer >= currentSpawnInterval) {
+                spawnHole();
+                holeSpawnTimer = 0;
+            }
+
+            powerupSpawnTimer -= deltaTime * 1000;
+            if (powerupSpawnTimer <= 0) {
+                spawnPowerup();
+                powerupSpawnTimer = 9500 + Math.random() * 4500;
+            }
+
+            let totalLeak = 0;
             for (let i = holes.length - 1; i >= 0; i--) {
-                holes[i].update(deltaTime);
-                holes[i].draw();
-                totalLeakArea += holes[i].radius; 
-                if (!holes[i].active) holes.splice(i, 1);
-            }
+                const h = holes[i];
+                if (!h.active) {
+                    holes.splice(i, 1);
+                    continue;
+                }
+                h.radius += h.growthRate * deltaTime;
+                if (h.flashTimer > 0) h.flashTimer -= deltaTime;
+                totalLeak += h.radius;
 
-            for (let i = particles.length - 1; i >= 0; i--) {
-                particles[i].update(deltaTime);
-                particles[i].draw();
-                if (particles[i].life <= 0) particles.splice(i, 1);
-            }
-
-            for (let i = foamParticles.length - 1; i >= 0; i--) {
-                foamParticles[i].update(deltaTime);
-                foamParticles[i].draw();
-                if (foamParticles[i].life <= 0) foamParticles.splice(i, 1);
-            }
-
-            for (let p of players) p.draw();
-
-            if (cementEffectTimer > 0) {
-                ctx.save();
-                ctx.fillStyle = `rgba(251, 191, 36, ${Math.min(1, cementEffectTimer * 1.5)})`; 
-                ctx.font = '900 26px sans-serif';
-                ctx.textAlign = 'center';
-                ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
-                ctx.shadowBlur = 15;
-                let floatY = (canvas.height / 2 - 120) - (2.2 - cementEffectTimer) * 15;
-                ctx.fillText('🧱 強力水泥發動！全場破洞縮回初始大小！', canvas.width / 2, floatY);
-                ctx.restore();
-                cementEffectTimer -= deltaTime;
-            }
-
-            if (levelUpTextTimer > 0) {
-                ctx.save();
-                ctx.fillStyle = `rgba(52, 211, 153, ${Math.min(1, levelUpTextTimer * 1.5)})`; 
-                ctx.font = '900 28px sans-serif';
-                ctx.textAlign = 'center';
-                ctx.shadowColor = 'rgba(0, 0, 0, 0.8)';
-                ctx.shadowBlur = 15;
-                let floatY = (canvas.height / 2 - 80) - (2.0 - levelUpTextTimer) * 20;
-                ctx.fillText('🔺 升級！彈匣擴充與全場清空！', canvas.width / 2, floatY);
-                ctx.restore();
-                levelUpTextTimer -= deltaTime;
-            }
-
-            floodLevel += (totalLeakArea * 0.035) * deltaTime; 
-            
-            let waterH = canvas.height * (floodLevel / 100);
-            ctx.fillStyle = 'rgba(29, 78, 216, 0.5)'; 
-            ctx.fillRect(0, canvas.height - waterH, canvas.width, waterH);
-
-            ctx.restore();
-
-            if (screenFlashTimer > 0) {
-                ctx.fillStyle = `rgba(255, 255, 255, ${screenFlashTimer * 2})`;
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-                screenFlashTimer -= deltaTime;
-            }
-
-            floodBar.style.width = Math.min(floodLevel, 100) + '%';
-            if (floodLevel > 80) {
-                floodBar.classList.replace('bg-blue-500', 'bg-red-500');
-                dangerWarning.classList.remove('hidden');
-                shakeTime = Math.max(shakeTime, 0.05); 
-            } else {
-                floodBar.classList.replace('bg-red-500', 'bg-blue-500');
-                dangerWarning.classList.add('hidden');
-            }
-
-            let isOver = floodLevel >= 100;
-            if (isOver) {
-                gameOver();
-            }
-
-            // 若為 1P 主機 (HOST)，即時打包狀態同步給 2P 隊友
-            if (mpRole === 'HOST' && mqttClients.some(c => c.connected)) {
-                netSyncTimer += deltaTime;
-                if (netSyncTimer >= 0.045 || isOver) { // 每秒同步約 22 次，高速穩定
-                    netSyncTimer = 0;
-                    sendNetMsg({
-                        type: 'STATE',
-                        gameState: isOver ? 'GAMEOVER' : 'PLAYING',
-                        overMsg: isOver ? gameOverMessage.innerText : '',
-                        w: canvas.width,
-                        h: canvas.height,
-                        score: score,
-                        rank: currentRank,
-                        flood: Number(floodLevel.toFixed(1)),
-                        lvlTimer: Number(levelUpTextTimer.toFixed(1)),
-                        cemTimer: Number(cementEffectTimer.toFixed(1)),
-                        flashTimer: Number(screenFlashTimer.toFixed(1)),
-                        shake: Number(shakeTime.toFixed(1)),
-                        players: players.map(p => ({
-                            x: Math.round(p.x),
-                            y: Math.round(p.y),
-                            fr: p.facingRight,
-                            ammo: Math.round(p.ammo),
-                            maxAmmo: p.maxAmmo,
-                            range: Math.round(p.patchRange),
-                            dash: p.isDashing,
-                            empty: p.showEmptyWarning,
-                            drink: Number(p.drinkTextTimer.toFixed(1)),
-                            cement: Number(p.cementTextTimer.toFixed(1)),
-                            shooting: p._netShooting,
-                            tx: p._netTx ? Math.round(p._netTx) : null,
-                            ty: p._netTy ? Math.round(p._netTy) : null
-                        })),
-                        holes: holes.map(h => ({
-                            x: Math.round(h.x),
-                            y: Math.round(h.y),
-                            r: Number(h.radius.toFixed(1)),
-                            v: h.vertices,
-                            ft: Number(h.flashTimer.toFixed(2))
-                        })),
-                        bottles: waterBottles.map(b => ({
-                            x: Math.round(b.x),
-                            y: Math.round(b.y),
-                            l: Number(b.life.toFixed(1))
-                        })),
-                        cements: cementBags.map(c => ({
-                            x: Math.round(c.x),
-                            y: Math.round(c.y),
-                            l: Number(c.life.toFixed(1))
-                        }))
+                if (Math.random() < h.radius * 0.04) {
+                    particles.push({
+                        x: h.x + (Math.random() - 0.5) * h.radius,
+                        y: h.y + (Math.random() - 0.5) * h.radius,
+                        vx: (Math.random() - 0.5) * 90,
+                        vy: 80 + Math.random() * 140,
+                        life: 0.5,
+                        maxLife: 0.5,
+                        r: 3 + Math.random() * 3,
+                        color: Math.random() > 0.5 ? '#3b82f6' : '#93c5fd'
                     });
                 }
             }
 
-            if (!isOver) {
-                animationFrameId = requestAnimationFrame(gameLoop);
+            for (let i = powerups.length - 1; i >= 0; i--) {
+                powerups[i].life -= deltaTime;
+                if (powerups[i].life <= 0) powerups.splice(i, 1);
+            }
+
+            floodLevel += (totalLeak * 0.022) * deltaTime;
+            updateHudUI();
+
+            if (floodLevel >= 100) {
+                if (netMode === 'HOST') {
+                    publishNet({ type: 'GAME_OVER', room: roomCode, score, rank: currentRank });
+                }
+                triggerGameOver();
+                return;
             }
         }
 
-        resizeCanvas();
-    </script>
+        // 3. 網路定期廣播
+        if (netMode !== 'SINGLE') {
+            netSyncTimer += deltaTime;
+            if (netSyncTimer >= 0.06) {
+                netSyncTimer = 0;
+                if (netMode === 'HOST') {
+                    publishNet({
+                        type: 'WORLD_SYNC',
+                        room: roomCode,
+                        p1: { x: p1.x, y: p1.y, facingRight: p1.facingRight, isShooting: p1.isShooting, isDashing: p1.isDashing, foam: p1.foam },
+                        score,
+                        level: currentLevel,
+                        rank: currentRank,
+                        flood: floodLevel,
+                        holes,
+                        powerups
+                    });
+                } else if (netMode === 'GUEST') {
+                    publishNet({
+                        type: 'P2_STATE',
+                        room: roomCode,
+                        x: p2.x,
+                        y: p2.y,
+                        facingRight: p2.facingRight,
+                        isShooting: p2.isShooting,
+                        isDashing: p2.isDashing,
+                        foam: p2.foam
+                    });
+                }
+            }
+        }
+
+        // 4. 更新視覺粒子與浮動文字
+        for (let i = particles.length - 1; i >= 0; i--) {
+            const pt = particles[i];
+            pt.x += pt.vx * deltaTime;
+            pt.y += pt.vy * deltaTime;
+            pt.vy += 260 * deltaTime;
+            pt.life -= deltaTime;
+            if (pt.life <= 0) particles.splice(i, 1);
+        }
+        for (let i = foamParticles.length - 1; i >= 0; i--) {
+            const fp = foamParticles[i];
+            fp.x += fp.vx * deltaTime;
+            fp.y += fp.vy * deltaTime;
+            fp.life -= deltaTime;
+            fp.r += 16 * deltaTime;
+            if (fp.life <= 0) foamParticles.splice(i, 1);
+        }
+        for (let i = floatingTexts.length - 1; i >= 0; i--) {
+            const ft = floatingTexts[i];
+            ft.y -= 35 * deltaTime;
+            ft.life -= deltaTime;
+            if (ft.life <= 0) floatingTexts.splice(i, 1);
+        }
+
+        // --- 畫面繪製 ---
+        renderScene(deltaTime);
+        animId = requestAnimationFrame(gameLoop);
+    }
+
+    function renderScene(deltaTime) {
+        const scale = getAvgScale();
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        ctx.save();
+        if (shakeTime > 0) {
+            ctx.translate((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
+            shakeTime -= deltaTime;
+        }
+
+        // 1. 水泥牆背景
+        ctx.fillStyle = '#4b5563';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = '#374151';
+        ctx.lineWidth = 2;
+        const stepX = canvas.width / 8;
+        const stepY = canvas.height / 6;
+        for (let x = 0; x <= canvas.width; x += stepX) {
+            ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+        }
+        for (let y = 0; y <= canvas.height; y += stepY) {
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+        }
+
+        // 2. 繪製 5 個補料筒
+        const activePlayer = (netMode === 'GUEST') ? p2 : p1;
+        for (let st of REFILL_STATIONS) {
+            const sx = toScreenX(st.x);
+            const sy = toScreenY(st.y);
+            const sr = REFILL_RADIUS * scale;
+            const isNear = Math.hypot(activePlayer.x - st.x, activePlayer.y - st.y) <= REFILL_RADIUS;
+
+            // 感應光圈
+            ctx.beginPath();
+            ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+            ctx.fillStyle = isNear ? 'rgba(16, 185, 129, 0.25)' : 'rgba(16, 185, 129, 0.1)';
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = isNear ? '#34d399' : 'rgba(52, 211, 153, 0.45)';
+            ctx.setLineDash([6, 6]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // 綠色材料桶身
+            const bw = 34 * scale;
+            const bh = 42 * scale;
+            ctx.fillStyle = '#059669';
+            ctx.fillRect(sx - bw / 2, sy - bh / 2, bw, bh);
+            ctx.strokeStyle = '#a7f3d0';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(sx - bw / 2, sy - bh / 2, bw, bh);
+
+            // 桶身橫紋
+            ctx.beginPath();
+            ctx.moveTo(sx - bw / 2, sy - bh * 0.15); ctx.lineTo(sx + bw / 2, sy - bh * 0.15);
+            ctx.moveTo(sx - bw / 2, sy + bh * 0.15); ctx.lineTo(sx + bw / 2, sy + bh * 0.15);
+            ctx.stroke();
+
+            // 文字標籤
+            ctx.fillStyle = '#d1fae5';
+            ctx.font = `bold ${Math.max(11, Math.round(12 * scale))}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.fillText(isNear && activePlayer.foam < 100 ? '⚡補料中...' : '補料桶', sx, sy + bh / 2 + 15 * scale);
+        }
+
+        // 3. 繪製手機觸控移動導引目標點
+        if (touchTarget) {
+            const tx = toScreenX(touchTarget.x);
+            const ty = toScreenY(touchTarget.y);
+            ctx.beginPath();
+            ctx.arc(tx, ty, 18 * scale, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(250, 204, 21, 0.8)';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+        }
+
+        // 4. 繪製破洞
+        for (let h of holes) {
+            if (!h.active) continue;
+            const hx = toScreenX(h.x);
+            const hy = toScreenY(h.y);
+            const hr = h.radius * scale;
+
+            ctx.save();
+            ctx.translate(hx, hy);
+            ctx.fillStyle = h.flashTimer > 0 ? '#f3f4f6' : '#090d16';
+            ctx.beginPath();
+            for (let i = 0; i < h.vertices.length; i++) {
+                const v = h.vertices[i];
+                const px = Math.cos(v.angle) * hr * v.dist;
+                const py = Math.sin(v.angle) * hr * v.dist;
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#1f2937';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        // 5. 繪製道具 (能量水瓶 & 水泥包)
+        for (let item of powerups) {
+            const ix = toScreenX(item.x);
+            const iy = toScreenY(item.y);
+            const ir = 24 * scale;
+
+            ctx.save();
+            ctx.translate(ix, iy);
+            // 外圈光暈
+            ctx.beginPath();
+            ctx.arc(0, 0, ir * 1.25, 0, Math.PI * 2);
+            ctx.fillStyle = item.type === 'WATER' ? 'rgba(56, 189, 248, 0.25)' : 'rgba(251, 191, 36, 0.25)';
+            ctx.fill();
+
+            if (item.type === 'WATER') {
+                // 能量水瓶
+                ctx.fillStyle = '#0284c7';
+                ctx.fillRect(-10 * scale, -12 * scale, 20 * scale, 26 * scale);
+                ctx.fillStyle = '#e0f2fe';
+                ctx.fillRect(-5 * scale, -18 * scale, 10 * scale, 6 * scale);
+                ctx.fillStyle = '#fff';
+                ctx.font = `bold ${Math.max(10, Math.round(11 * scale))}px sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.fillText('水瓶', 0, 26 * scale);
+            } else {
+                // 強力水泥包
+                ctx.fillStyle = '#d97706';
+                ctx.fillRect(-15 * scale, -12 * scale, 30 * scale, 24 * scale);
+                ctx.strokeStyle = '#fef3c7';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(-15 * scale, -12 * scale, 30 * scale, 24 * scale);
+                ctx.fillStyle = '#fffbeb';
+                ctx.font = `bold ${Math.max(10, Math.round(11 * scale))}px sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.fillText('水泥', 0, 4 * scale);
+            }
+            ctx.restore();
+        }
+
+        // 6. 繪製水花與發泡膠粒子
+        for (let pt of particles) {
+            ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+            ctx.fillStyle = pt.color;
+            ctx.beginPath();
+            ctx.arc(toScreenX(pt.x), toScreenY(pt.y), pt.r * scale, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        for (let fp of foamParticles) {
+            ctx.globalAlpha = Math.max(0, fp.life / fp.maxLife);
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(toScreenX(fp.x), toScreenY(fp.y), fp.r * scale, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        // 7. 繪製工人
+        drawPlayer(p1, scale);
+        if (netMode !== 'SINGLE') {
+            drawPlayer(p2, scale);
+        }
+
+        // 8. 繪製底部積水
+        const waterH = canvas.height * (floodLevel / 100);
+        ctx.fillStyle = 'rgba(29, 78, 216, 0.45)';
+        ctx.fillRect(0, canvas.height - waterH, canvas.width, waterH);
+
+        // 9. 繪製浮動提示文字
+        for (let ft of floatingTexts) {
+            ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+            ctx.fillStyle = ft.color;
+            ctx.font = `900 ${Math.max(14, Math.round(17 * scale))}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.shadowColor = 'rgba(0,0,0,0.9)';
+            ctx.shadowBlur = 6;
+            ctx.fillText(ft.text, toScreenX(ft.x), toScreenY(ft.y));
+            ctx.shadowBlur = 0;
+        }
+        ctx.globalAlpha = 1;
+
+        ctx.restore();
+
+        if (screenFlashTimer > 0) {
+            ctx.fillStyle = `rgba(255, 255, 255, ${screenFlashTimer * 1.5})`;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            screenFlashTimer -= deltaTime;
+        }
+    }
+
+    function drawPlayer(p, scale) {
+        const px = toScreenX(p.x);
+        const py = toScreenY(p.y);
+        const rangeR = p.patchRange * scale;
+
+        ctx.save();
+        ctx.translate(px, py);
+
+        // 補膠作用範圍圈
+        ctx.strokeStyle = p.isDashing ? 'rgba(96, 165, 250, 0.65)' : 'rgba(255, 255, 255, 0.22)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, rangeR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 頭頂殘膠量條
+        const barW = 46 * scale;
+        const barH = 6 * scale;
+        const barY = -48 * scale;
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(-barW / 2, barY, barW, barH);
+        const ratio = Math.max(0, p.foam / p.maxFoam);
+        ctx.fillStyle = ratio > 0.3 ? '#4ade80' : '#ef4444';
+        ctx.fillRect(-barW / 2, barY, barW * ratio, barH);
+        ctx.strokeStyle = '#374151';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-barW / 2, barY, barW, barH);
+
+        // 雙人模式玩家標籤
+        if (netMode !== 'SINGLE') {
+            ctx.fillStyle = '#facc15';
+            ctx.font = `bold ${Math.max(11, Math.round(12 * scale))}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.fillText(p.theme.name, 0, barY - 5 * scale);
+        }
+
+        if (!p.facingRight) ctx.scale(-1, 1);
+
+        const w = 36 * scale;
+        const h = 44 * scale;
+
+        // 身體
+        ctx.fillStyle = p.theme.body;
+        ctx.fillRect(-w / 2, -h / 2, w, h);
+
+        // 反光條
+        ctx.fillStyle = p.theme.stripe;
+        ctx.fillRect(-w / 2, -h * 0.2, w, 6 * scale);
+        ctx.fillRect(-w / 2, h * 0.18, w, 6 * scale);
+
+        // 頭部與安全帽
+        ctx.fillStyle = '#fcd34d';
+        ctx.beginPath();
+        ctx.arc(0, -h / 2 - 6 * scale, 13 * scale, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = p.theme.hat;
+        ctx.beginPath();
+        ctx.arc(0, -h / 2 - 10 * scale, 14 * scale, Math.PI, 0);
+        ctx.fill();
+        ctx.fillRect(-4 * scale, -h / 2 - 10 * scale, 21 * scale, 5 * scale);
+
+        // 發泡膠槍
+        ctx.fillStyle = '#9ca3af';
+        ctx.fillRect(8 * scale, -4 * scale, 26 * scale, 8 * scale);
+        ctx.fillStyle = '#4b5563';
+        ctx.fillRect(12 * scale, -4 * scale, 8 * scale, 14 * scale);
+
+        ctx.restore();
+    }
+})();
+</script>
 </body>
 </html>
