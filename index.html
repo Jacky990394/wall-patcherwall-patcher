@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>補漏水工人 Wall Patcher Online v4.0</title>
+    <title>補漏水工人 Wall Patcher Online v5.0</title>
     <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -65,6 +65,23 @@
             font-size: 12px;
             font-weight: 700;
             color: #fff;
+        }
+        #freezeStatusBanner {
+            position: absolute;
+            top: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(2, 132, 199, 0.9);
+            border: 2px solid #bae6fd;
+            color: #ffffff;
+            padding: 6px 16px;
+            border-radius: 999px;
+            font-size: clamp(13px, 2.8vw, 17px);
+            font-weight: 900;
+            box-shadow: 0 4px 15px rgba(56, 189, 248, 0.6);
+            z-index: 12;
+            pointer-events: none;
+            white-space: nowrap;
         }
         .hud-right {
             width: 44%;
@@ -242,21 +259,61 @@
             margin: 0 4px;
         }
 
-        /* 手機右下角發射按鈕 */
-        #touchControls {
+        /* 遊戲中操作按鍵層 */
+        #actionControls {
             position: absolute;
             inset: 0;
             pointer-events: none;
             z-index: 15;
         }
+        /* 左下角：冰凍技能按鍵 (電腦/手機共用) */
+        #freezeBtn {
+            position: absolute;
+            left: 20px;
+            bottom: 22px;
+            width: 84px;
+            height: 84px;
+            border-radius: 50%;
+            background: rgba(55, 65, 81, 0.72);
+            border: 3px solid rgba(156, 163, 175, 0.5);
+            color: #9ca3af;
+            font-size: 14px;
+            font-weight: 900;
+            line-height: 1.25;
+            pointer-events: auto;
+            touch-action: none;
+            cursor: pointer;
+            box-shadow: 0 6px 20px rgba(0,0,0,0.6);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.1s, background 0.2s, border-color 0.2s;
+        }
+        #freezeBtn.ready {
+            background: rgba(2, 132, 199, 0.88);
+            border-color: #bae6fd;
+            color: #ffffff;
+            box-shadow: 0 0 20px rgba(56, 189, 248, 0.8);
+        }
+        #freezeBtn.ready:active {
+            transform: scale(0.92);
+        }
+        #freezeBtn.active-freezing {
+            background: rgba(14, 165, 233, 0.95);
+            border-color: #ffffff;
+            color: #ffffff;
+        }
+
+        /* 右下角：手機/平板發射按鈕 */
         #touchShootBtn {
             position: absolute;
             right: 20px;
             bottom: 22px;
-            width: 82px;
-            height: 82px;
+            width: 84px;
+            height: 84px;
             border-radius: 50%;
-            background: rgba(234, 179, 8, 0.72);
+            background: rgba(234, 179, 8, 0.75);
             border: 3px solid rgba(255, 255, 255, 0.75);
             color: #111827;
             font-size: 18px;
@@ -273,7 +330,7 @@
             transform: scale(0.93);
         }
 
-        /* 遊戲結束畫面 (無跳動) */
+        /* 遊戲結束畫面 */
         #gameOverScreen {
             background: rgba(127, 29, 29, 0.92);
             z-index: 30;
@@ -323,6 +380,7 @@
             <div class="hud-rank">階級: <span id="rankDisplay">一般新手</span></div>
             <div id="roomHudBadge" class="hud-room-badge hidden">房間: ---- (1P)</div>
         </div>
+        <div id="freezeStatusBanner" class="hidden">❄️ 破洞凍結中 3.0s</div>
         <div class="hud-right">
             <div class="flood-label">淹水警戒 (Flood Level)</div>
             <div class="flood-box">
@@ -336,19 +394,18 @@
     <div id="startScreen" class="overlay">
         <div class="card">
             <div class="title">補漏水工人</div>
-            <div class="subtitle">⚡ Wall Patcher Online (5補給站・雙人順暢版 v4.0)</div>
+            <div class="subtitle">⚡ Wall Patcher Online (強化材料・冰凍技能版 v5.0)</div>
 
             <div class="rules-box">
-                <p>🛠️ 牆壁正在漏水！裂縫會隨時間越來越大！</p>
                 <p>🎯 靠近破洞並<b>長按發射</b>發泡膠補洞，縮至消失即修復。</p>
-                <p>🛢️ <b>5處補料筒</b>：材料有限，用完請跑去畫面中 <b>5 個綠色補料筒</b>自動補充！</p>
-                <p>💧 <b>能量水瓶</b>：隨機出現，吃到立刻補滿材料！</p>
-                <p>🧱 <b>強力水泥包</b>：隨機出現，吃到將<b>全場破洞縮回最小初始狀態</b>！</p>
+                <p>⚡ <b>中間 2 座強化料筒（紫金色）</b>：補充後獲得<b>2.2倍極速補洞</b>強化材料！上下 3 座為一般綠色補料筒。</p>
+                <p>❄️ <b>左下角冰凍按鍵</b>：<b>每上升 100 分獲得 1 次</b>，點擊可<b>凍結全場破洞 3 秒不再擴大</b>！</p>
+                <p>💧 <b>能量水瓶</b>：瞬間補滿材料 ／ 🧱 <b>強力水泥包</b>：全場破洞縮回初始大小！</p>
                 <hr>
                 <p style="color:#fde047; font-weight:800;">🎮 控制方式：</p>
                 <ul>
-                    <li><b>電腦鍵盤/搖桿</b>：[方向鍵/WASD] 移動，[空白鍵] 發射，[Shift] 衝刺</li>
-                    <li><b>手機/平板</b>：<b>觸碰/滑動螢幕</b>導引移動，<b>連點兩下螢幕</b>衝刺，右下角按鈕發射</li>
+                    <li><b>電腦</b>：[方向鍵/WASD] 移動，[空白鍵] 發射，[Shift] 衝刺，[F鍵/點左下鈕] 冰凍</li>
+                    <li><b>手機/平板</b>：<b>觸碰/滑動螢幕</b>移動，<b>連點兩下</b>衝刺，左下冰凍、右下發射</li>
                 </ul>
             </div>
 
@@ -366,9 +423,13 @@
         </div>
     </div>
 
-    <!-- 手機/平板發射按鈕 -->
-    <div id="touchControls" class="hidden">
-        <button id="touchShootBtn">發射</button>
+    <!-- 遊戲中操作按鍵層 -->
+    <div id="actionControls" class="hidden">
+        <button id="freezeBtn">
+            <span style="font-size:20px;">❄️</span>
+            <span id="freezeBtnText">冰凍 (0)</span>
+        </button>
+        <button id="touchShootBtn" class="hidden">發射</button>
     </div>
 
     <!-- 遊戲結束畫面 -->
@@ -391,6 +452,7 @@
     const scoreDisplay = document.getElementById('scoreDisplay');
     const rankDisplay = document.getElementById('rankDisplay');
     const roomHudBadge = document.getElementById('roomHudBadge');
+    const freezeStatusBanner = document.getElementById('freezeStatusBanner');
     const floodBar = document.getElementById('floodBar');
     const dangerWarning = document.getElementById('dangerWarning');
     const startScreen = document.getElementById('startScreen');
@@ -404,10 +466,12 @@
     const roomCodeInput = document.getElementById('roomCodeInput');
     const onlineStatus = document.getElementById('onlineStatus');
     const restartBtn = document.getElementById('restartBtn');
-    const touchControls = document.getElementById('touchControls');
+    const actionControls = document.getElementById('actionControls');
+    const freezeBtn = document.getElementById('freezeBtn');
+    const freezeBtnText = document.getElementById('freezeBtnText');
     const touchShootBtn = document.getElementById('touchShootBtn');
 
-    // --- 標準化世界座標 (1000 x 1000，確保手機直屏與電腦橫屏完全對齊) ---
+    // --- 標準化世界座標 (1000 x 1000) ---
     const WORLD_W = 1000;
     const WORLD_H = 1000;
 
@@ -424,15 +488,15 @@
     window.addEventListener('resize', resizeCanvas);
     resizeCanvas();
 
-    // --- 5 個補料筒位置 (梅花五點布局，避開頂部HUD與右下角發射鈕) ---
+    // --- 5 個補料筒位置 (中間 2 座為強化材料 SUPER，上下 3 座為一般材料 NORMAL) ---
     const REFILL_STATIONS = [
-        { x: 150, y: 210, label: '1號補料' },
-        { x: 850, y: 210, label: '2號補料' },
-        { x: 500, y: 500, label: '中央補料' },
-        { x: 150, y: 810, label: '4號補料' },
-        { x: 740, y: 810, label: '5號補料' }
+        { x: 180, y: 210, type: 'NORMAL', label: '補料桶' },
+        { x: 820, y: 210, type: 'NORMAL', label: '補料桶' },
+        { x: 350, y: 510, type: 'SUPER',  label: '⚡強化料筒' },
+        { x: 650, y: 510, type: 'SUPER',  label: '⚡強化料筒' },
+        { x: 500, y: 820, type: 'NORMAL', label: '補料桶' }
     ];
-    const REFILL_RADIUS = 85; // 感應半徑
+    const REFILL_RADIUS = 85;
 
     // --- 階級與 21 句趣味結算評語 ---
     const RANKS = ["一般新手", "初級工人", "中級技工", "高級師傅", "工地主任", "傳奇工頭", "補漏之神"];
@@ -443,13 +507,13 @@
             "地下室變成游泳池了，老闆正在提刀趕來的路上。"
         ],
         [
-            "工頭：「手腳太慢啦！多去補料筒練習跑位！」",
+            "工頭：「手腳太慢啦！多去中間的強化料筒補膠！」",
             "勉強摸到門檻，但業主已經在寫存證信函了。",
             "發泡膠噴得滿臉都是，洞卻還在噴水，加油好嗎？"
         ],
         [
             "表現中規中矩，但這棟大樓的豆腐渣程度超乎想像。",
-            "工頭點點頭：「有抓到訣竅了，下次記得早點去補料！」",
+            "工頭點點頭：「有抓到訣竅了，下次記得善用冰凍技能！」",
             "雖然還是淹水了，但至少保住了老闆的賓士車。"
         ],
         [
@@ -475,8 +539,8 @@
     ];
 
     // --- 遊戲核心狀態 ---
-    let gameState = 'START'; // START, PLAYING, GAMEOVER
-    let netMode = 'SINGLE';  // SINGLE, HOST (1P), GUEST (2P)
+    let gameState = 'START';
+    let netMode = 'SINGLE';
     let roomCode = '';
     let mqttClient = null;
     let peerConnected = false;
@@ -484,6 +548,10 @@
     let score = 0;
     let currentLevel = 0;
     let currentRank = 0;
+    let lastScoreMilestone = 0;
+    let freezeCharges = 0;
+    let freezeTimer = 0;
+
     let floodLevel = 0;
     let holeSpawnTimer = 0;
     let currentSpawnInterval = 2400;
@@ -492,7 +560,7 @@
     let screenFlashTimer = 0;
     let floatingTexts = [];
     let holes = [];
-    let powerups = []; // { id, type: 'WATER'|'CEMENT', x, y, life }
+    let powerups = [];
     let particles = [];
     let foamParticles = [];
     let lastTime = 0;
@@ -507,11 +575,12 @@
             facingRight: true,
             foam: 100,
             maxFoam: 100,
+            isReinforced: false, // 是否裝填強化材料
             isShooting: false,
             isDashing: false,
             dashTimer: 0,
             dashCooldown: 0,
-            patchRange: 135,   // 1000-space 基礎範圍
+            patchRange: 135,
             patchPower: 48,
             baseSpeed: 340,
             refilling: false,
@@ -524,7 +593,6 @@
     let p2 = createPlayer(2, 570, 620, { body: '#2563eb', stripe: '#34d399', hat: '#f43f5e', name: '2P' });
 
     function updatePlayerUpgrades(p, level) {
-        // RWD 合理成長上限：最高不超過 215 (約畫面 21%)，避免手機後期無敵
         p.patchRange = Math.min(215, 135 + level * 13);
         p.patchPower = 48 + level * 14;
         p.baseSpeed = Math.min(520, 340 + level * 22);
@@ -538,6 +606,7 @@
         if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
         if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
         if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.dash = true;
+        if (e.code === 'KeyF' || e.code === 'KeyE') activateFreeze();
         if (e.code === 'Space') { keys.shoot = true; e.preventDefault(); }
     });
     window.addEventListener('keyup', (e) => {
@@ -549,17 +618,29 @@
         if (e.code === 'Space') keys.shoot = false;
     });
 
-    // 手機/平板多指觸控隔離設計
+    // 左下角冰凍按鍵事件 (隔離畫布移動觸控)
+    freezeBtn.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        activateFreeze();
+    }, { passive: false });
+
+    freezeBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        activateFreeze();
+    });
+
+    // 右下角發射鈕事件 (多指觸控隔離)
     let isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
     let moveTouchId = null;
     let shootTouchId = null;
-    let touchTarget = null; // { x, y } in world coordinates
+    let touchTarget = null;
     let touchShootActive = false;
     let touchDashTrigger = false;
     let lastTapTime = 0;
     let lastTapPos = { x: 0, y: 0 };
 
-    // 獨立發射鈕 (完全隔離移動觸控)
     touchShootBtn.addEventListener('touchstart', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -582,13 +663,12 @@
         }
     }, { passive: false });
 
-    touchShootBtn.addEventListener('touchcancel', (e) => {
+    touchShootBtn.addEventListener('touchcancel', () => {
         shootTouchId = null;
         touchShootActive = false;
         touchShootBtn.classList.remove('active');
     });
 
-    // 畫布觸控導引移動 + 連點兩下衝刺
     canvas.addEventListener('touchstart', (e) => {
         if (gameState !== 'PLAYING') return;
         e.preventDefault();
@@ -600,7 +680,6 @@
                 const wy = Math.max(60, Math.min(WORLD_H - 40, toWorldY(t.clientY)));
                 touchTarget = { x: wx, y: wy };
 
-                // 偵測連點兩下衝刺
                 const now = performance.now();
                 const dist = Math.hypot(t.clientX - lastTapPos.x, t.clientY - lastTapPos.y);
                 if (now - lastTapTime < 320 && dist < 90) {
@@ -628,7 +707,6 @@
         for (let t of e.changedTouches) {
             if (t.identifier === moveTouchId) {
                 moveTouchId = null;
-                // 手指放開後保留最後點擊目標，工人會自動走到該定點後停下
             }
         }
     });
@@ -650,10 +728,55 @@
                 if (gp.buttons[15]?.pressed) res.x += 1;
                 if ([0, 2, 6, 7].some(i => gp.buttons[i]?.pressed)) res.shoot = true;
                 if ([1, 4, 5].some(i => gp.buttons[i]?.pressed)) res.dash = true;
+                if (gp.buttons[3]?.pressed) activateFreeze();
             }
             break;
         }
         return res;
+    }
+
+    // --- 冰凍技能邏輯 ---
+    let lastFreezeLabel = '';
+    function updateFreezeUI() {
+        const label = freezeTimer > 0 ? `凍結中` : `冰凍 (${freezeCharges})`;
+        if (label !== lastFreezeLabel) {
+            freezeBtnText.innerText = label;
+            lastFreezeLabel = label;
+        }
+        if (freezeTimer > 0) {
+            freezeBtn.classList.remove('ready');
+            freezeBtn.classList.add('active-freezing');
+            freezeStatusBanner.classList.remove('hidden');
+            freezeStatusBanner.innerText = `❄️ 破洞凍結中 ${freezeTimer.toFixed(1)}s`;
+        } else {
+            freezeBtn.classList.remove('active-freezing');
+            freezeStatusBanner.classList.add('hidden');
+            if (freezeCharges > 0) {
+                freezeBtn.classList.add('ready');
+            } else {
+                freezeBtn.classList.remove('ready');
+            }
+        }
+    }
+
+    function activateFreeze() {
+        if (gameState !== 'PLAYING') return;
+        if (netMode === 'GUEST') {
+            if (freezeCharges > 0 && freezeTimer <= 0) {
+                publishNet({ type: 'P2_FREEZE', room: roomCode });
+            }
+            return;
+        }
+        if (freezeCharges > 0 && freezeTimer <= 0) {
+            freezeCharges--;
+            freezeTimer = 3.0;
+            screenFlashTimer = 0.35;
+            addFloatingText('❄️ 全場破洞凍結 3 秒！', 500, 320, '#38bdf8');
+            updateFreezeUI();
+            if (netMode === 'HOST') {
+                publishNet({ type: 'FREEZE_TRIGGERED', room: roomCode });
+            }
+        }
     }
 
     // --- 網路連線系統 (MQTT over WebSockets) ---
@@ -693,7 +816,7 @@
 
     function publishNet(msg) {
         if (mqttClient && mqttClient.connected && roomCode) {
-            mqttClient.publish(`yuyang/wallpatcher/v4/${roomCode}`, JSON.stringify(msg), { qos: 0 });
+            mqttClient.publish(`yuyang/wallpatcher/v5/${roomCode}`, JSON.stringify(msg), { qos: 0 });
         }
     }
 
@@ -704,9 +827,8 @@
         onlineStatus.innerHTML = `⏳ 正在連接雲端大廳...`;
 
         connectMQTT(() => {
-            mqttClient.subscribe(`yuyang/wallpatcher/v4/${roomCode}`);
+            mqttClient.subscribe(`yuyang/wallpatcher/v5/${roomCode}`);
             onlineStatus.innerHTML = `✅ 房間已開啟！房號：<span class="room-code-highlight">${roomCode}</span><br>請另一台手機/電腦輸入房號按「加入(2P)」即自動開戰！`;
-            // 定期廣播房間存活訊號
             const beacon = setInterval(() => {
                 if (gameState !== 'START' || netMode !== 'HOST') { clearInterval(beacon); return; }
                 publishNet({ type: 'HOST_READY', room: roomCode });
@@ -726,7 +848,7 @@
         onlineStatus.innerHTML = `⏳ 正在搜尋並加入房間 <b>${roomCode}</b>...`;
 
         connectMQTT(() => {
-            mqttClient.subscribe(`yuyang/wallpatcher/v4/${roomCode}`);
+            mqttClient.subscribe(`yuyang/wallpatcher/v5/${roomCode}`);
             let tries = 0;
             const joinTimer = setInterval(() => {
                 if (gameState === 'PLAYING' || netMode !== 'GUEST') {
@@ -760,6 +882,7 @@
                 p2.isShooting = msg.isShooting;
                 p2.isDashing = msg.isDashing;
                 p2.foam = msg.foam;
+                p2.isReinforced = msg.isReinforced;
             } else if (msg.type === 'P2_PATCH' && gameState === 'PLAYING') {
                 const h = holes.find(item => item.id === msg.holeId);
                 if (h && h.active) {
@@ -771,33 +894,43 @@
                     triggerPowerupEffect(powerups[idx], p2);
                     powerups.splice(idx, 1);
                 }
+            } else if (msg.type === 'P2_FREEZE' && gameState === 'PLAYING') {
+                activateFreeze();
             }
         } else if (netMode === 'GUEST') {
             if (msg.type === 'START_GAME' && gameState !== 'PLAYING') {
                 peerConnected = true;
                 startGame('GUEST');
             } else if (msg.type === 'WORLD_SYNC' && gameState === 'PLAYING') {
-                // 同步 1P 與全場狀態 (2P 自己的座標由本地主導，確保 0 延遲)
                 p1.x = msg.p1.x;
                 p1.y = msg.p1.y;
                 p1.facingRight = msg.p1.facingRight;
                 p1.isShooting = msg.p1.isShooting;
                 p1.isDashing = msg.p1.isDashing;
                 p1.foam = msg.p1.foam;
+                p1.isReinforced = msg.p1.isReinforced;
 
                 score = msg.score;
                 currentLevel = msg.level;
                 currentRank = msg.rank;
                 floodLevel = msg.flood;
+                freezeCharges = msg.freezeCharges;
+                freezeTimer = msg.freezeTimer;
                 holes = msg.holes;
                 powerups = msg.powerups;
 
                 updatePlayerUpgrades(p1, currentLevel);
                 updatePlayerUpgrades(p2, currentLevel);
                 updateHudUI();
+                updateFreezeUI();
             } else if (msg.type === 'CEMENT_TRIGGERED' && gameState === 'PLAYING') {
                 screenFlashTimer = 0.45;
                 addFloatingText('🧱 強力水泥！全場破洞縮小！', 500, 350, '#fbbf24');
+            } else if (msg.type === 'FREEZE_TRIGGERED' && gameState === 'PLAYING') {
+                freezeTimer = 3.0;
+                screenFlashTimer = 0.35;
+                addFloatingText('❄️ 全場破洞凍結 3 秒！', 500, 320, '#38bdf8');
+                updateFreezeUI();
             } else if (msg.type === 'GAME_OVER' && gameState === 'PLAYING') {
                 score = msg.score;
                 currentRank = msg.rank;
@@ -817,6 +950,11 @@
         score = 0;
         currentLevel = 0;
         currentRank = 0;
+        lastScoreMilestone = 0;
+        freezeCharges = 0;
+        freezeTimer = 0;
+        lastFreezeLabel = '';
+
         floodLevel = 0;
         holeSpawnTimer = 0;
         currentSpawnInterval = 2400;
@@ -841,11 +979,12 @@
         gameOverScreen.classList.add('hidden');
         hud.classList.remove('hidden');
         dangerWarning.classList.add('hidden');
+        actionControls.classList.remove('hidden');
 
         if (isTouchDevice) {
-            touchControls.classList.remove('hidden');
+            touchShootBtn.classList.remove('hidden');
         } else {
-            touchControls.classList.add('hidden');
+            touchShootBtn.classList.add('hidden');
         }
 
         if (netMode === 'SINGLE') {
@@ -856,6 +995,7 @@
         }
 
         updateHudUI();
+        updateFreezeUI();
         lastTime = performance.now();
         if (animId) cancelAnimationFrame(animId);
         animId = requestAnimationFrame(gameLoop);
@@ -928,6 +1068,16 @@
             shakeTime = Math.max(shakeTime, 0.12);
             if (currentSpawnInterval > 650) currentSpawnInterval -= 35;
 
+            // 每上升 100 分獲得一次冰凍按鍵次數
+            const newMilestone = Math.floor(score / 100);
+            if (newMilestone > lastScoreMilestone) {
+                const gained = newMilestone - lastScoreMilestone;
+                freezeCharges += gained;
+                lastScoreMilestone = newMilestone;
+                updateFreezeUI();
+                addFloatingText(`❄️ 冰凍技能 +${gained} 次！`, 500, 355, '#38bdf8');
+            }
+
             const newLevel = Math.floor(score / 100);
             const newRank = Math.floor(score / 200);
             if (newLevel > currentLevel) {
@@ -939,7 +1089,6 @@
                 }
                 screenFlashTimer = 0.4;
                 addFloatingText('🔺 升級！工具與速度全面提升！', 500, 420, '#34d399');
-                // 升級清空全場現有破洞
                 for (let h of holes) h.active = false;
                 floodLevel = Math.max(0, floodLevel - 15);
             }
@@ -953,7 +1102,7 @@
             addFloatingText('💧 能量水瓶！材料全滿！', player.x, player.y - 45, '#38bdf8');
         } else if (item.type === 'CEMENT') {
             for (let h of holes) {
-                h.radius = 10; // 全部縮回最小初始狀態
+                h.radius = 10;
                 h.flashTimer = 0.25;
             }
             floodLevel = Math.max(0, floodLevel - 12);
@@ -983,7 +1132,7 @@
         gameState = 'GAMEOVER';
         if (animId) cancelAnimationFrame(animId);
         hud.classList.add('hidden');
-        touchControls.classList.add('hidden');
+        actionControls.classList.add('hidden');
         gameOverScreen.classList.remove('hidden');
 
         finalScoreDisplay.innerText = score;
@@ -1007,7 +1156,6 @@
         if (gp.x !== 0) vx += gp.x;
         if (gp.y !== 0) vy += gp.y;
 
-        // 鍵盤/搖桿有輸入時，取消觸控自動導引目標
         if (vx !== 0 || vy !== 0) {
             touchTarget = null;
             const len = Math.hypot(vx, vy);
@@ -1020,7 +1168,6 @@
                 vx = dx / dist;
                 vy = dy / dist;
             } else {
-                // 抵達點擊目標後平穩停止
                 touchTarget = null;
             }
         }
@@ -1051,13 +1198,23 @@
         p.x = Math.max(35, Math.min(WORLD_W - 35, p.x));
         p.y = Math.max(70, Math.min(WORLD_H - 45, p.y));
 
-        // 檢查是否在 5 個補料筒任一範圍內
+        // 檢查是否在 5 個補料筒任一範圍內 (中間 2 座為強化材料)
         p.refilling = false;
         for (let st of REFILL_STATIONS) {
             if (Math.hypot(p.x - st.x, p.y - st.y) <= REFILL_RADIUS) {
                 p.refilling = true;
-                if (p.foam < p.maxFoam) {
-                    p.foam = Math.min(p.maxFoam, p.foam + 65 * deltaTime);
+                if (st.type === 'SUPER') {
+                    if (!p.isReinforced) {
+                        p.isReinforced = true;
+                        addFloatingText('⚡ 裝填強化材料！補洞速度 2.2 倍！', p.x, p.y - 45, '#e879f9');
+                    }
+                    if (p.foam < p.maxFoam) {
+                        p.foam = Math.min(p.maxFoam, p.foam + 65 * deltaTime);
+                    }
+                } else {
+                    if (p.foam < p.maxFoam) {
+                        p.foam = Math.min(p.maxFoam, p.foam + 65 * deltaTime);
+                    }
                 }
                 break;
             }
@@ -1071,8 +1228,11 @@
             if (p.foam > 0) {
                 p.isShooting = true;
                 p.foam = Math.max(0, p.foam - 26 * deltaTime);
+                if (p.foam <= 0) {
+                    p.foam = 0;
+                    p.isReinforced = false;
+                }
 
-                // 尋找範圍內最近的洞
                 let closest = null;
                 let minDist = p.patchRange;
                 for (let h of holes) {
@@ -1084,11 +1244,13 @@
                     }
                 }
 
+                // 強化材料提供 2.2 倍補洞速度
+                const powerMult = p.isReinforced ? 2.2 : 1.0;
+
                 if (closest) {
                     spawnFoam(p, closest.x, closest.y);
-                    const dmg = p.patchPower * deltaTime;
+                    const dmg = p.patchPower * powerMult * deltaTime;
                     if (netMode === 'GUEST') {
-                        // 2P 本地立即縮小提升手感，同時通知 1P 主機結算
                         closest.radius = Math.max(1, closest.radius - dmg);
                         closest.flashTimer = 0.08;
                         publishNet({ type: 'P2_PATCH', room: roomCode, holeId: closest.id, amount: dmg });
@@ -1101,6 +1263,7 @@
                 }
             } else {
                 p.isShooting = false;
+                p.isReinforced = false;
                 if (p.emptyWarnTimer <= 0) {
                     p.emptyWarnTimer = 0.9;
                     addFloatingText('⚠️ 缺膠！快去補料筒！', p.x, p.y - 45, '#f87171');
@@ -1131,6 +1294,7 @@
         const gunY = player.y - 5;
         const angle = Math.atan2(ty - gunY, tx - gunX) + (Math.random() - 0.5) * 0.4;
         const speed = 420 + Math.random() * 150;
+        const color = player.isReinforced ? (Math.random() > 0.4 ? '#e879f9' : '#fde047') : '#ffffff';
         foamParticles.push({
             x: gunX,
             y: gunY,
@@ -1138,11 +1302,11 @@
             vy: Math.sin(angle) * speed,
             life: 0.16,
             maxLife: 0.16,
-            r: 5 + Math.random() * 4
+            r: (player.isReinforced ? 7 : 5) + Math.random() * 4,
+            color
         });
     }
 
-    // --- 網路同步計時器 ---
     let netSyncTimer = 0;
 
     // --- 主遊戲迴圈 ---
@@ -1151,10 +1315,15 @@
         const deltaTime = Math.min((timestamp - lastTime) / 1000, 0.1);
         lastTime = timestamp;
 
+        // 更新冰凍倒數
+        if (freezeTimer > 0) {
+            freezeTimer = Math.max(0, freezeTimer - deltaTime);
+            updateFreezeUI();
+        }
+
         // 1. 更新本地玩家操控
         if (netMode === 'GUEST') {
             updateLocalPlayer(p2, deltaTime);
-            // 2P 遠端隊友發射動畫粒子
             if (p1.isShooting) {
                 spawnFoam(p1, p1.facingRight ? p1.x + 80 : p1.x - 80, p1.y);
             }
@@ -1165,7 +1334,7 @@
             }
         }
 
-        // 2. 主機 / 單人模式負責世界邏輯 (生洞、生道具、計算水位)
+        // 2. 主機 / 單人模式負責世界邏輯
         if (netMode !== 'GUEST') {
             holeSpawnTimer += deltaTime * 1000;
             if (holeSpawnTimer >= currentSpawnInterval) {
@@ -1179,18 +1348,23 @@
                 powerupSpawnTimer = 9500 + Math.random() * 4500;
             }
 
+            const isFrozen = freezeTimer > 0;
             let totalLeak = 0;
+
             for (let i = holes.length - 1; i >= 0; i--) {
                 const h = holes[i];
                 if (!h.active) {
                     holes.splice(i, 1);
                     continue;
                 }
-                h.radius += h.growthRate * deltaTime;
+                // 冰凍期間破洞完全不擴大
+                if (!isFrozen) {
+                    h.radius += h.growthRate * deltaTime;
+                }
                 if (h.flashTimer > 0) h.flashTimer -= deltaTime;
                 totalLeak += h.radius;
 
-                if (Math.random() < h.radius * 0.04) {
+                if (!isFrozen && Math.random() < h.radius * 0.04) {
                     particles.push({
                         x: h.x + (Math.random() - 0.5) * h.radius,
                         y: h.y + (Math.random() - 0.5) * h.radius,
@@ -1209,7 +1383,9 @@
                 if (powerups[i].life <= 0) powerups.splice(i, 1);
             }
 
-            floodLevel += (totalLeak * 0.022) * deltaTime;
+            // 冰凍期間漏水大幅減緩
+            const leakMult = isFrozen ? 0.15 : 1.0;
+            floodLevel += (totalLeak * 0.022 * leakMult) * deltaTime;
             updateHudUI();
 
             if (floodLevel >= 100) {
@@ -1230,11 +1406,13 @@
                     publishNet({
                         type: 'WORLD_SYNC',
                         room: roomCode,
-                        p1: { x: p1.x, y: p1.y, facingRight: p1.facingRight, isShooting: p1.isShooting, isDashing: p1.isDashing, foam: p1.foam },
+                        p1: { x: p1.x, y: p1.y, facingRight: p1.facingRight, isShooting: p1.isShooting, isDashing: p1.isDashing, foam: p1.foam, isReinforced: p1.isReinforced },
                         score,
                         level: currentLevel,
                         rank: currentRank,
                         flood: floodLevel,
+                        freezeCharges,
+                        freezeTimer,
                         holes,
                         powerups
                     });
@@ -1247,7 +1425,8 @@
                         facingRight: p2.facingRight,
                         isShooting: p2.isShooting,
                         isDashing: p2.isDashing,
-                        foam: p2.foam
+                        foam: p2.foam,
+                        isReinforced: p2.isReinforced
                     });
                 }
             }
@@ -1277,13 +1456,13 @@
             if (ft.life <= 0) floatingTexts.splice(i, 1);
         }
 
-        // --- 畫面繪製 ---
         renderScene(deltaTime);
         animId = requestAnimationFrame(gameLoop);
     }
 
     function renderScene(deltaTime) {
         const scale = getAvgScale();
+        const isFrozen = freezeTimer > 0;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
         ctx.save();
@@ -1292,10 +1471,10 @@
             shakeTime -= deltaTime;
         }
 
-        // 1. 水泥牆背景
-        ctx.fillStyle = '#4b5563';
+        // 1. 水泥牆背景 (冰凍時帶微藍冷色調)
+        ctx.fillStyle = isFrozen ? '#3b4a5e' : '#4b5563';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.strokeStyle = '#374151';
+        ctx.strokeStyle = isFrozen ? '#2c3a4c' : '#374151';
         ctx.lineWidth = 2;
         const stepX = canvas.width / 8;
         const stepY = canvas.height / 6;
@@ -1306,45 +1485,48 @@
             ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
         }
 
-        // 2. 繪製 5 個補料筒
+        // 2. 繪製 5 個補料筒 (中間 2 座紫金色強化料筒，其餘 3 座綠色一般料筒)
         const activePlayer = (netMode === 'GUEST') ? p2 : p1;
         for (let st of REFILL_STATIONS) {
             const sx = toScreenX(st.x);
             const sy = toScreenY(st.y);
             const sr = REFILL_RADIUS * scale;
             const isNear = Math.hypot(activePlayer.x - st.x, activePlayer.y - st.y) <= REFILL_RADIUS;
+            const isSuper = st.type === 'SUPER';
 
-            // 感應光圈
             ctx.beginPath();
             ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-            ctx.fillStyle = isNear ? 'rgba(16, 185, 129, 0.25)' : 'rgba(16, 185, 129, 0.1)';
+            if (isSuper) {
+                ctx.fillStyle = isNear ? 'rgba(192, 132, 252, 0.3)' : 'rgba(168, 85, 247, 0.14)';
+                ctx.strokeStyle = isNear ? '#f0abfc' : 'rgba(216, 180, 254, 0.55)';
+            } else {
+                ctx.fillStyle = isNear ? 'rgba(16, 185, 129, 0.25)' : 'rgba(16, 185, 129, 0.1)';
+                ctx.strokeStyle = isNear ? '#34d399' : 'rgba(52, 211, 153, 0.45)';
+            }
             ctx.fill();
             ctx.lineWidth = 2;
-            ctx.strokeStyle = isNear ? '#34d399' : 'rgba(52, 211, 153, 0.45)';
             ctx.setLineDash([6, 6]);
             ctx.stroke();
             ctx.setLineDash([]);
 
-            // 綠色材料桶身
-            const bw = 34 * scale;
-            const bh = 42 * scale;
-            ctx.fillStyle = '#059669';
+            const bw = 36 * scale;
+            const bh = 44 * scale;
+            ctx.fillStyle = isSuper ? '#7e22ce' : '#059669';
             ctx.fillRect(sx - bw / 2, sy - bh / 2, bw, bh);
-            ctx.strokeStyle = '#a7f3d0';
-            ctx.lineWidth = 2;
+            ctx.strokeStyle = isSuper ? '#fde047' : '#a7f3d0';
+            ctx.lineWidth = 2.2;
             ctx.strokeRect(sx - bw / 2, sy - bh / 2, bw, bh);
 
-            // 桶身橫紋
             ctx.beginPath();
             ctx.moveTo(sx - bw / 2, sy - bh * 0.15); ctx.lineTo(sx + bw / 2, sy - bh * 0.15);
             ctx.moveTo(sx - bw / 2, sy + bh * 0.15); ctx.lineTo(sx + bw / 2, sy + bh * 0.15);
             ctx.stroke();
 
-            // 文字標籤
-            ctx.fillStyle = '#d1fae5';
+            ctx.fillStyle = isSuper ? '#fef08a' : '#d1fae5';
             ctx.font = `bold ${Math.max(11, Math.round(12 * scale))}px sans-serif`;
             ctx.textAlign = 'center';
-            ctx.fillText(isNear && activePlayer.foam < 100 ? '⚡補料中...' : '補料桶', sx, sy + bh / 2 + 15 * scale);
+            const statusTxt = isNear && activePlayer.foam < 100 ? '⚡補料中...' : st.label;
+            ctx.fillText(statusTxt, sx, sy + bh / 2 + 15 * scale);
         }
 
         // 3. 繪製手機觸控移動導引目標點
@@ -1358,7 +1540,7 @@
             ctx.stroke();
         }
 
-        // 4. 繪製破洞
+        // 4. 繪製破洞 (冰凍時呈現結冰霜藍外觀)
         for (let h of holes) {
             if (!h.active) continue;
             const hx = toScreenX(h.x);
@@ -1367,7 +1549,14 @@
 
             ctx.save();
             ctx.translate(hx, hy);
-            ctx.fillStyle = h.flashTimer > 0 ? '#f3f4f6' : '#090d16';
+            if (h.flashTimer > 0) {
+                ctx.fillStyle = '#f3f4f6';
+            } else if (isFrozen) {
+                ctx.fillStyle = '#0369a1';
+            } else {
+                ctx.fillStyle = '#090d16';
+            }
+
             ctx.beginPath();
             for (let i = 0; i < h.vertices.length; i++) {
                 const v = h.vertices[i];
@@ -1378,13 +1567,13 @@
             }
             ctx.closePath();
             ctx.fill();
-            ctx.strokeStyle = '#1f2937';
-            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = isFrozen ? '#bae6fd' : '#1f2937';
+            ctx.lineWidth = isFrozen ? 3 : 2.5;
             ctx.stroke();
             ctx.restore();
         }
 
-        // 5. 繪製道具 (能量水瓶 & 水泥包)
+        // 5. 繪製道具
         for (let item of powerups) {
             const ix = toScreenX(item.x);
             const iy = toScreenY(item.y);
@@ -1392,14 +1581,12 @@
 
             ctx.save();
             ctx.translate(ix, iy);
-            // 外圈光暈
             ctx.beginPath();
             ctx.arc(0, 0, ir * 1.25, 0, Math.PI * 2);
             ctx.fillStyle = item.type === 'WATER' ? 'rgba(56, 189, 248, 0.25)' : 'rgba(251, 191, 36, 0.25)';
             ctx.fill();
 
             if (item.type === 'WATER') {
-                // 能量水瓶
                 ctx.fillStyle = '#0284c7';
                 ctx.fillRect(-10 * scale, -12 * scale, 20 * scale, 26 * scale);
                 ctx.fillStyle = '#e0f2fe';
@@ -1409,7 +1596,6 @@
                 ctx.textAlign = 'center';
                 ctx.fillText('水瓶', 0, 26 * scale);
             } else {
-                // 強力水泥包
                 ctx.fillStyle = '#d97706';
                 ctx.fillRect(-15 * scale, -12 * scale, 30 * scale, 24 * scale);
                 ctx.strokeStyle = '#fef3c7';
@@ -1435,7 +1621,7 @@
 
         for (let fp of foamParticles) {
             ctx.globalAlpha = Math.max(0, fp.life / fp.maxLife);
-            ctx.fillStyle = '#ffffff';
+            ctx.fillStyle = fp.color || '#ffffff';
             ctx.beginPath();
             ctx.arc(toScreenX(fp.x), toScreenY(fp.y), fp.r * scale, 0, Math.PI * 2);
             ctx.fill();
@@ -1450,7 +1636,7 @@
 
         // 8. 繪製底部積水
         const waterH = canvas.height * (floodLevel / 100);
-        ctx.fillStyle = 'rgba(29, 78, 216, 0.45)';
+        ctx.fillStyle = isFrozen ? 'rgba(56, 189, 248, 0.45)' : 'rgba(29, 78, 216, 0.45)';
         ctx.fillRect(0, canvas.height - waterH, canvas.width, waterH);
 
         // 9. 繪製浮動提示文字
@@ -1483,23 +1669,32 @@
         ctx.save();
         ctx.translate(px, py);
 
-        // 補膠作用範圍圈
-        ctx.strokeStyle = p.isDashing ? 'rgba(96, 165, 250, 0.65)' : 'rgba(255, 255, 255, 0.22)';
-        ctx.lineWidth = 1.5;
+        // 補膠作用範圍圈 (強化狀態帶紫金色光圈)
+        if (p.isReinforced) {
+            ctx.strokeStyle = 'rgba(232, 121, 249, 0.65)';
+            ctx.lineWidth = 2;
+        } else {
+            ctx.strokeStyle = p.isDashing ? 'rgba(96, 165, 250, 0.65)' : 'rgba(255, 255, 255, 0.22)';
+            ctx.lineWidth = 1.5;
+        }
         ctx.beginPath();
         ctx.arc(0, 0, rangeR, 0, Math.PI * 2);
         ctx.stroke();
 
-        // 頭頂殘膠量條
+        // 頭頂殘膠量條 (強化狀態顯示紫金色)
         const barW = 46 * scale;
         const barH = 6 * scale;
         const barY = -48 * scale;
         ctx.fillStyle = '#111827';
         ctx.fillRect(-barW / 2, barY, barW, barH);
         const ratio = Math.max(0, p.foam / p.maxFoam);
-        ctx.fillStyle = ratio > 0.3 ? '#4ade80' : '#ef4444';
+        if (p.isReinforced) {
+            ctx.fillStyle = '#e879f9';
+        } else {
+            ctx.fillStyle = ratio > 0.3 ? '#4ade80' : '#ef4444';
+        }
         ctx.fillRect(-barW / 2, barY, barW * ratio, barH);
-        ctx.strokeStyle = '#374151';
+        ctx.strokeStyle = p.isReinforced ? '#fde047' : '#374151';
         ctx.lineWidth = 1;
         ctx.strokeRect(-barW / 2, barY, barW, barH);
 
@@ -1516,16 +1711,13 @@
         const w = 36 * scale;
         const h = 44 * scale;
 
-        // 身體
         ctx.fillStyle = p.theme.body;
         ctx.fillRect(-w / 2, -h / 2, w, h);
 
-        // 反光條
         ctx.fillStyle = p.theme.stripe;
         ctx.fillRect(-w / 2, -h * 0.2, w, 6 * scale);
         ctx.fillRect(-w / 2, h * 0.18, w, 6 * scale);
 
-        // 頭部與安全帽
         ctx.fillStyle = '#fcd34d';
         ctx.beginPath();
         ctx.arc(0, -h / 2 - 6 * scale, 13 * scale, 0, Math.PI * 2);
@@ -1537,8 +1729,8 @@
         ctx.fill();
         ctx.fillRect(-4 * scale, -h / 2 - 10 * scale, 21 * scale, 5 * scale);
 
-        // 發泡膠槍
-        ctx.fillStyle = '#9ca3af';
+        // 發泡膠槍 (強化狀態槍身發亮)
+        ctx.fillStyle = p.isReinforced ? '#e879f9' : '#9ca3af';
         ctx.fillRect(8 * scale, -4 * scale, 26 * scale, 8 * scale);
         ctx.fillStyle = '#4b5563';
         ctx.fillRect(12 * scale, -4 * scale, 8 * scale, 14 * scale);
